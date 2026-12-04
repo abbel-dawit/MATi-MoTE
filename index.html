@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="MATi">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
-<link rel="manifest" href="manifest.json?v=2026.11.02.1">
+<link rel="manifest" href="manifest.json?v=2026.12.04.1">
 <script>/* apply the saved theme before first paint so the splash is already in the user's colour */
 try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r = document.documentElement.style; r.setProperty('--accent-rgb', v[0]); r.setProperty('--accent-ink', v[1]); r.setProperty('--ok-ink', v[2]); } } catch (e) {}</script>
 <script>/* Portrait only. Installed Android apps are locked by manifest.json; everywhere else (iPhone,
@@ -43,7 +43,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   window.localOrigin = function (r) { return [r.left, r.top]; };
 })();
 </script>
-<link id="appleIcon" rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026.11.02.1">
+<link id="appleIcon" rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026.12.04.1">
 <!-- Browser-tab favicon (static mint files; swapped to the user's theme color at runtime) -->
 <link id="favSvg" rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link id="favIcon" rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -64,6 +64,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
     --pw: 100vw;   /* portrait width / height: the real viewport, or the swapped one while counter-rotated */
     --ph: 100dvh;
   }
+  @supports not (height: 100dvh) { :root { --ph: 100vh; } } /* iOS < 15.4 / older Android browsers */
   /* ===== Landscape gate: phones held sideways see only this ===== */
   #rotateGate { position: fixed; inset: 0; z-index: 200; display: none; place-items: center; overflow: hidden; text-align: center;
     background: radial-gradient(120% 90% at 50% 40%, rgb(var(--accent-rgb) / .16), transparent 60%), #08090d;
@@ -72,12 +73,25 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   /* Pure CSS, so the gate is already in place on the very first sideways frame (a JS orientation
      event only arrives after the rotated page has been drawn, which flashed the remote).
      Phones only: touch screen and a short side under 600px. html.kbd-up = keyboard open in portrait. */
-  @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-    html:not(.kbd-up) #rotateGate { display: grid; }
-    html:not(.kbd-up) body { overflow: hidden; }
-    html:not(.kbd-up) #app, html:not(.kbd-up) #landing, html:not(.kbd-up) .sheet,
-    html:not(.kbd-up) #splash, html:not(.kbd-up) #modal { visibility: hidden; }
+  @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) and (min-width: 400px) {
+    html:not(.kbd-up):not(.kbd-open) #rotateGate { display: grid; }
+    html:not(.kbd-up):not(.kbd-open) body { overflow: hidden; }
+    html:not(.kbd-up):not(.kbd-open) #app, html:not(.kbd-up):not(.kbd-open) #landing, html:not(.kbd-up):not(.kbd-open) .sheet,
+    html:not(.kbd-up):not(.kbd-open) #splash, html:not(.kbd-up):not(.kbd-open) #modal { visibility: hidden; }
   }
+  /* The on-screen keyboard is the reverse: phones held upright get the same gate asking for landscape. */
+  @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+    html.kbd-open #rotateGate { display: grid; }
+    html.kbd-open #kbd { visibility: hidden; }
+  }
+  #rotateGate .gate-kbd, html.kbd-open #rotateGate .gate-remote { display: none; }
+  html.kbd-open #rotateGate .gate-kbd { display: block; }
+  html.kbd-open #rotateGate .gate-phone { animation-name: gateTurnSide; }
+  html.kbd-open #rotateGate .gate-arrow { transform: scaleX(-1); animation-name: gateArrowSide; }
+  #rotateGate .gate-back { margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px;
+    font-size: 14px; font-weight: 500; color: #fff; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .12); }
+  @keyframes gateTurnSide { 0%, 18% { transform: rotate(0deg); } 55%, 100% { transform: rotate(-90deg); } }
+  @keyframes gateArrowSide { 0%, 15% { opacity: 0; transform: scaleX(-1) rotate(-40deg); } 40% { opacity: 1; } 60%, 100% { opacity: 0; transform: scaleX(-1) rotate(10deg); } }
   #rotateGate > div:last-child { animation: gateIn .3s ease both; } /* only the content fades in; the backdrop is instant */
   #rotateGate .gate-grid { position: absolute; inset: -20%; opacity: .5; pointer-events: none;
     background-image: linear-gradient(rgb(255 255 255 / .04) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .04) 1px, transparent 1px);
@@ -115,35 +129,77 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   /* ===== Remote layout: pinned to the screen edges so it always fills the
      whole display (browser and home-screen app), and every size scales with
      the screen height so it fits from iPhone SE up to Pro Max. ===== */
+  /* Every size below is a design size (iPhone 14-ish) multiplied by --s. fitRemote() (JS) measures
+     the real space and sets --s so the whole remote fits with no scrolling, from iPhone SE / 7 in
+     Safari up to Pro Max and desktop. Under 300px wide (smart watches) html.watch switches to a
+     compact layout that scrolls with the crown / finger instead. */
   #app {
     position: fixed; inset: 0; display: flex; flex-direction: column; gap: var(--gap);
     background: #0d0e14; overflow: hidden;
     padding: calc(max(var(--safe-t), 10px) + 4px) 0 max(var(--safe-b), 14px);
-    --k: clamp(50px, calc(var(--ph) * 0.075), 68px);          /* round keys */
-    --gap: clamp(8px, calc(var(--ph) * 0.017), 18px);         /* vertical rhythm */
-    --pill: clamp(132px, calc(var(--ph) * 0.205), 186px);    /* volume / channel rockers */
-    --pillw: clamp(62px, calc(var(--pw) * 0.18), 76px);
-    --bar: clamp(56px, calc(var(--ph) * 0.08), 70px);          /* App bar */
-    --dpad: min(calc(var(--pw) * 0.8), 320px, calc(var(--ph) * 0.37));
+    --s: 1;
+    --k: calc(56px * var(--s));        /* top round keys */
+    --kq: calc(66px * var(--s));       /* the 4 quick keys under the D-pad */
+    --gap: calc(14px * var(--s));      /* vertical rhythm */
+    --pill: calc(198px * var(--s));    /* volume / channel rockers */
+    --pillw: calc(80px * var(--s));
+    --pbtn: calc(60px * var(--s));
+    --ico: calc(24px * var(--s));
+    --icoL: calc(29px * var(--s));     /* icons on the bottom controls */
+    --bar: calc(66px * var(--s));      /* App bar */
+    --dpad: calc(250px * var(--s));
+    --arrow: calc(40px * var(--s));
+    --padx: calc(20px * var(--s));
   }
-  #app > * { width: 100%; max-width: 480px; margin-inline: auto; }
+  #app > * { width: 100%; max-width: 480px; margin-inline: auto; padding-inline: var(--padx); }
   #app .k { width: var(--k); height: var(--k); }
-  #app .k > [data-icon], #app .pill [data-icon] { width: 24px; height: 24px; }
-  #app .pill > button { width: 52px; height: 52px; }
-  #app .pill > span:not([data-icon]) { font-size: 17px; }
-  #devicePill { height: 48px; font-size: 15px; }
-  #modeDpad, #modePad { width: 40px; height: 40px; }
-  #modeDpad > span, #modePad > span { width: 20px; height: 20px; }
-  #appsBtn { font-size: 17px; }
-  .row3 { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
-  .cluster { display: grid; grid-template-columns: var(--pillw) 1fr var(--pillw); align-items: center; gap: 12px; }
+  #app .k > [data-icon] { width: var(--ico); height: var(--ico); }
+  #app .quad .k { width: var(--kq); height: var(--kq); }
+  #app .quad .k > [data-icon], #app .pill [data-icon] { width: var(--icoL); height: var(--icoL); }
+  #app .pill > button { width: var(--pbtn); height: var(--pbtn); }
+  #app .pill > span:not([data-icon]) { font-size: calc(19px * var(--s)); font-weight: 600; }
+  #devicePill { height: calc(48px * var(--s)); font-size: calc(15px * var(--s)); padding-inline: calc(16px * var(--s)); }
+  #modeDpad, #modePad { width: calc(40px * var(--s)); height: calc(40px * var(--s)); }
+  #modeDpad > span, #modePad > span { width: calc(20px * var(--s)); height: calc(20px * var(--s)); }
+  #appsBtn { font-size: calc(18px * var(--s)); }
+  #appsBtn > span { width: calc(24px * var(--s)); height: calc(24px * var(--s)); }
+  .row3 { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(12px * var(--s)); }
+  .cluster { display: grid; grid-template-columns: var(--pillw) 1fr var(--pillw); align-items: center; gap: calc(12px * var(--s)); }
+  #app .cluster { padding-inline: calc(22px * var(--s)); }
   .cluster .pill { height: var(--pill); }
   /* the 4 middle keys: one uniform 2x2 grid, same size, same row heights */
-  .quad { display: grid; grid-template-columns: repeat(2, var(--k)); grid-template-rows: repeat(2, var(--k));
+  .quad { display: grid; grid-template-columns: repeat(2, var(--kq)); grid-template-rows: repeat(2, var(--kq));
     justify-content: space-evenly; align-content: space-evenly; height: var(--pill); }
   #dpad { width: var(--dpad); }
-  #touchpad { width: min(calc(var(--pw) * 0.84), 330px, calc(var(--ph) * 0.39)); }
+  #app .dpad-hit > span { width: var(--arrow); height: var(--arrow); }
+  #app .ok-btn { font-size: calc(22px * var(--s)); width: 27%; height: 27%; }
+  #touchpad { width: min(calc(var(--dpad) * 1.1), 100%); }
   .appbar { height: var(--bar); }
+  .bar-row { display: flex; align-items: center; gap: calc(12px * var(--s)); }
+  #kbdBtn { width: var(--bar); height: var(--bar); flex: none; }
+  #kbdBtn > span { width: calc(28px * var(--s)); height: calc(28px * var(--s)); }
+  #kbdBtn.tv-typing { border-color: rgb(var(--accent-rgb)); color: rgb(var(--accent-rgb)); animation: kbdPulse 1.6s ease-in-out infinite; }
+  @keyframes kbdPulse { 50% { box-shadow: 0 0 0 calc(8px * var(--s)) rgb(var(--accent-rgb) / .18), 0 6px 18px rgba(0,0,0,.35); } }
+  /* Too little room even at the smallest comfortable size (tiny desktop windows): scroll instead of squash */
+  #app.scrolly { overflow-y: auto; justify-content: flex-start; }
+  #app.scrolly > section:first-of-type, html.watch #app > section:first-of-type { flex: none; }
+
+  /* ===== Smart watches (< 300px wide): compact, scrollable ===== */
+  html.watch #app { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 0 22px; --padx: 8px; }
+  html.watch #app .cluster { grid-template-columns: 1fr 1fr; padding-inline: 8px; row-gap: var(--gap); }
+  html.watch #app .cluster .quad { grid-column: 1 / -1; order: -1; height: auto;
+    grid-template-columns: repeat(4, var(--kq)); grid-template-rows: var(--kq); justify-content: space-between; }
+  html.watch #app .cluster .pill { width: 100%; height: calc(var(--pill) * .82); }
+  html.watch #pillName { max-width: 7ch; }
+  html.watch #devicePill { gap: 4px; padding-inline: 8px; }
+  html.watch #kbdBtn { display: none; }
+  html.watch #sheetBody { padding-left: 10px; padding-right: 10px; }
+  html.watch #appGrid { grid-template-columns: 1fr; }
+  html.watch #appGrid .app-card { grid-column: auto; min-height: 120px; }
+  html.watch #swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html.watch #typeGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.watch .modal-card { padding: 14px; }
+  html.watch #toast { font-size: 12px; padding: 8px 10px; }
   /* desktop browsers: show the remote as a phone-sized card on the tiled backdrop */
   @media (min-width: 640px) and (min-height: 720px) and (hover: hover) {
     body { background-color: #2a2a2e;
@@ -175,12 +231,12 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
     border: 1px solid rgba(255,255,255,0.08);
     box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), 0 18px 40px rgba(0,0,0,.45);
   }
-  .dpad-hit { position: absolute; display: grid; place-items: center; color: #e9e9ef; }
-  .dpad-hit svg { transition: transform .1s ease, color .15s; }
+  .dpad-hit { position: absolute; display: grid; place-items: center; color: #f4f4f8; }
+  .dpad-hit svg { transition: transform .1s ease, color .15s; filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)); }
   .dpad-hit.pressed svg { transform: scale(.82); color: rgb(var(--accent-rgb)); }
   .ok-btn {
     background: #f4f4f7; color: var(--ok-ink);
-    box-shadow: 0 0 0 10px #14151c, 0 0 0 11px rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,.5);
+    box-shadow: 0 0 0 calc(9px * var(--s, 1)) #14151c, 0 0 0 calc(9px * var(--s, 1) + 1px) rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,.5);
     transition: transform .08s ease;
   }
   .ok-btn.pressed, .ok-btn:active { transform: scale(.92); }
@@ -265,21 +321,106 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
 
   /* ===== Immersive app cards ===== */
   .app-card { position: relative; overflow: hidden; isolation: isolate; text-align: left;
-    background: linear-gradient(150deg, var(--c1), var(--c2)); border: 1.5px solid rgba(255,255,255,.08);
+    /* mostly black, deepening into a dark version of the app's own colour */
+    background:
+      radial-gradient(120% 85% at 50% 118%, rgb(var(--tint) / .34), transparent 62%),
+      linear-gradient(168deg, #000 0%, #030303 38%, var(--c2) 72%, var(--c1) 100%);
+    border: 1.5px solid rgba(255,255,255,.08);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06); transition: border-color .2s ease; }
   /* Hover / press / keyboard focus = border lights up in the app's own colour. No glow. */
   .app-card:hover, .app-card:active, .app-card:focus-visible, .app-card.launching { border-color: var(--glow); outline: none; }
   .app-card::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
     background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.2px); background-size: 14px 14px;
     -webkit-mask-image: linear-gradient(200deg, #000, transparent 60%); mask-image: linear-gradient(200deg, #000, transparent 60%); }
-  .app-card .watermark { position: absolute; right: -14px; bottom: -18px; width: 96px; height: 96px; opacity: .12; color: #fff; transform: rotate(-12deg); }
-  .app-card.featured .watermark { width: 150px; height: 150px; right: -10px; bottom: -34px; }
+  /* big faded app icon, centred, running off the bottom edge a little */
+  .app-card .watermark { position: absolute; z-index: -1; left: 50%; top: 26%; height: 96%; aspect-ratio: 1 / 1; transform: translateX(-50%);
+    color: rgb(var(--tint)); opacity: .2; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 30%, rgb(0 0 0 / .35)); mask-image: linear-gradient(to bottom, #000 30%, rgb(0 0 0 / .35)); }
+  .app-card .watermark svg { width: 100%; height: 100%; }
+  .app-card.featured .watermark { top: 18%; height: 112%; }
   .app-badge { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); }
   .app-badge img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain; }
   .app-card .open-pill { background: rgba(255,255,255,.12); }
   .app-card.launching .open-pill { background: var(--glow); color: #fff; }
   .spinner { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .7s linear infinite; }
   .app-card.enter { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; }
+
+  /* ===== Volume / channel rockers: tap the ends, or drag / flick anywhere on them ===== */
+  .pill { position: relative; touch-action: none; overflow: hidden; }
+  .pill::before { content: ''; position: absolute; inset: 22% 18%; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity .2s;
+    background-image: repeating-linear-gradient(to bottom, rgb(255 255 255 / .16) 0 2px, transparent 2px 11px);
+    background-position: 0 var(--scrub, 0px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent); }
+  .pill.scrubbing::before { opacity: 1; }
+  .pill.scrubbing { border-color: rgb(var(--accent-rgb) / .55); background: #1d1e27; }
+  .pill.scrubbing > * { opacity: .35; transition: opacity .15s; }
+  .pill > * { position: relative; }
+  .scrub-bubble { position: fixed; z-index: 60; pointer-events: none; min-width: 46px; padding: 6px 12px; border-radius: 999px; text-align: center;
+    font-size: 15px; font-weight: 600; color: var(--accent-ink); background: rgb(var(--accent-rgb)); box-shadow: 0 8px 22px rgb(0 0 0 / .45);
+    transform: translate(-50%, -50%) scale(.8); opacity: 0; transition: opacity .15s, transform .15s; }
+  .scrub-bubble.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  /* ===== Landing: never cut off (iPhone 7 in Safari, watches) ===== */
+  #landing { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #landingInner { height: auto; min-height: 100%; }
+  @media (max-height: 700px) {
+    #landing .hero-logo { width: min(calc(var(--pw) * 0.42), 180px, calc(var(--ph) * 0.2)); }
+    #landing h1 { margin-top: 18px; }
+    #landing .landing-chips { margin-top: 12px; }
+    #landing .landing-cta { margin-top: 18px; }
+    #landing .ghost { display: none; }
+  }
+  @media (max-height: 580px) { #landing .landing-chips { display: none; } #landing .landing-cta button { height: 54px; } }
+  @media (max-width: 299px) {
+    #landing .floor, #landing .ghost, #landing .landing-chips, #landing .landing-sub { display: none; }
+    #landingInner { padding-left: 12px; padding-right: 12px; }
+    #landing h1 { font-size: 26px; }
+  }
+  @media (max-height: 380px), (max-width: 299px) {
+    #rotateGate .gate-stage { width: 96px; height: 96px; margin-bottom: 10px; }
+    #rotateGate .gate-arrow { width: 96px; height: 96px; }
+    #rotateGate .gate-phone { width: 34px; height: 60px; border-radius: 9px; }
+    #rotateGate h2 { font-size: 18px; }
+    #rotateGate p { font-size: 12.5px; }
+    #rotateGate .gate-back { margin-top: 10px; height: 38px; }
+  }
+
+  /* ===== On-screen keyboard (landscape) ===== */
+  #kbd { position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column; gap: 6px; background: #0a0b10;
+    padding: max(var(--safe-t), 8px) max(env(safe-area-inset-right), 10px) max(var(--safe-b), 8px) max(env(safe-area-inset-left), 10px); }
+  html.kbd-open #kbd { display: flex; animation: gateIn .2s ease both; }
+  html.kbd-open body { overflow: hidden; }
+  html.kbd-open #app { visibility: hidden; }
+  #kbd .kb-top { display: flex; align-items: center; gap: 8px; height: clamp(36px, 12vh, 52px); flex: none; }
+  #kbd .kb-ic { display: grid; place-items: center; height: 100%; aspect-ratio: 1; border-radius: 999px; flex: none; color: #fff;
+    background: #191a22; border: 1px solid rgb(255 255 255 / .08); }
+  #kbd .kb-ic > span { width: 46%; height: 46%; }
+  #kbd .kb-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 999px;
+    background: #12131a; border: 1px solid rgb(var(--accent-rgb) / .35); }
+  #kbd .kb-dev { flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8b8d98; max-width: 32%; }
+  #kbd .kb-dev i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  #kbd .kb-dev b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #kbd .kb-text { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: left; font-size: 16px; color: #fff; }
+  #kbd .kb-text span { direction: ltr; unicode-bidi: plaintext; }
+  #kbd .kb-text:empty::before { content: attr(data-ph); color: #5d5f6a; direction: ltr; }
+  #kbd .kb-caret { width: 2px; height: 1.2em; background: rgb(var(--accent-rgb)); flex: none; animation: caret 1s steps(1) infinite; margin-left: -7px; }
+  @keyframes caret { 50% { opacity: 0; } }
+  #kbd .kb-clear { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; color: #8b8d98; padding: 4px 8px; }
+  #kbd .kb-keys { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(4, 1fr); gap: 6px; }
+  #kbd .kb-row { display: flex; gap: 6px; min-height: 0; }
+  #kbd .kb-row.half { padding-inline: 5%; }
+  #kbd .kb-key { flex: 1 1 0; min-width: 0; display: grid; place-items: center; border-radius: 10px; color: #f2f3f7;
+    font-size: clamp(15px, 5.4vh, 22px); background: #20212b; border: 1px solid rgb(255 255 255 / .06);
+    box-shadow: 0 2px 0 rgb(0 0 0 / .45); touch-action: none; transition: background-color .08s, transform .08s; }
+  #kbd .kb-key.mod { background: #15161d; color: #c9cad3; font-size: clamp(12px, 3.8vh, 15px); font-weight: 500; }
+  #kbd .kb-key.mod > span { width: 1.4em; height: 1.4em; }
+  #kbd .kb-key.wide { flex-grow: 1.5; }
+  #kbd .kb-key.space { flex-grow: 5; }
+  #kbd .kb-key.go { flex-grow: 1.8; background: rgb(var(--accent-rgb)); color: var(--accent-ink); font-weight: 600; }
+  #kbd .kb-key.on { background: #f2f3f7; color: #0a0b10; }
+  #kbd .kb-key.lock { box-shadow: inset 0 -3px 0 rgb(var(--accent-rgb)); }
+  #kbd .kb-key.down { background: #343542; transform: translateY(1px); }
+  #kbd .kb-key.go.down { filter: brightness(1.15); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
@@ -300,9 +441,17 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
       </svg>
       <div class="gate-phone"></div>
     </div>
-    <div class="gate-tag"><i></i>Portrait only</div>
-    <h2 id="gateTitle">Turn your phone upright</h2>
-    <p id="gateText">MATi works in portrait. Rotate back to keep using your remote.</p>
+    <div class="gate-remote">
+      <div class="gate-tag"><i></i>Portrait only</div>
+      <h2 id="gateTitle">Turn your phone upright</h2>
+      <p id="gateText">MATi works in portrait. Rotate back to keep using your remote.</p>
+    </div>
+    <div class="gate-kbd">
+      <div class="gate-tag"><i></i>Keyboard</div>
+      <h2>Turn your phone sideways</h2>
+      <p>The keyboard works in landscape. Rotate your phone to start typing on your TV.</p>
+      <button id="gateKbdBack" class="gate-back" type="button"><span class="h-4 w-4" data-icon="back"></span>Back to remote</button>
+    </div>
   </div>
 </div>
 <div id="splash" aria-hidden="true">
@@ -319,21 +468,21 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   <div class="aurora a1"></div><div class="aurora a2"></div>
   <div class="floor"></div>
   <div class="ghost g1"></div><div class="ghost g2"></div>
-  <div class="relative mx-auto flex h-full max-w-[440px] flex-col items-center px-6 text-center" style="padding-top: max(var(--safe-t), 18px); padding-bottom: max(var(--safe-b), 20px);">
+  <div id="landingInner" class="relative mx-auto flex max-w-[440px] flex-col items-center px-6 text-center" style="padding-top: max(var(--safe-t), 18px); padding-bottom: max(var(--safe-b), 20px);">
     <div class="reveal flex w-full items-center justify-between" style="animation-delay:.05s">
       <span class="flex items-center gap-2 text-[14px] font-semibold tracking-wide"><span class="h-7 w-7" data-logo></span>MATi</span>
     </div>
     <div class="flex w-full flex-1 flex-col items-center justify-center py-4">
       <div class="reveal relative" style="animation-delay:.15s"><div class="halo"><span class="orbit" style="--a:-40deg"></span><span class="orbit" style="--a:140deg;--s:7px"></span></div><div class="hero-logo" data-logo></div></div>
       <h1 class="reveal mt-7 text-[clamp(34px,10vw,46px)] font-semibold leading-none tracking-tight" style="animation-delay:.3s">MATi<span class="text-accent">-</span>MoTE</h1>
-      <p class="reveal mt-3 max-w-[310px] text-[15px] leading-6 text-zinc-400" style="animation-delay:.4s">Your TV, one tap away. Control Roku, Samsung and LG straight from your phone — no hub, no computer.</p>
-      <div class="reveal mt-5 flex flex-wrap justify-center gap-2 text-[12px] text-zinc-300" style="animation-delay:.5s">
+      <p class="landing-sub reveal mt-3 max-w-[310px] text-[15px] leading-6 text-zinc-400" style="animation-delay:.4s">Your TV, one tap away. Control Roku, Samsung and LG straight from your phone — no hub, no computer.</p>
+      <div class="landing-chips reveal mt-5 flex flex-wrap justify-center gap-2 text-[12px] text-zinc-300" style="animation-delay:.5s">
         <span class="chip flex items-center gap-1.5 rounded-full px-3 py-1.5"><span class="h-3.5 w-3.5 text-accent" data-icon="wifi"></span>Direct over Wi-Fi</span>
         <span class="chip flex items-center gap-1.5 rounded-full px-3 py-1.5"><span class="h-3.5 w-3.5 text-accent" data-icon="layers"></span>All your TVs</span>
         <span class="chip flex items-center gap-1.5 rounded-full px-3 py-1.5"><span class="h-3.5 w-3.5 text-accent" data-icon="bolt"></span>Works offline</span>
       </div>
       <!-- colour picker + Start sit right under the hero (centred together as one group) -->
-      <div class="reveal mt-8 w-full" style="animation-delay:.6s">
+      <div class="landing-cta reveal mt-8 w-full" style="animation-delay:.6s">
         <p class="mb-3 text-[11px] font-medium uppercase tracking-[.2em] text-muted">Pick your color</p>
         <div id="landingSwatches" class="mb-5 flex flex-wrap justify-center gap-2"></div>
         <button id="startBtn" class="start-btn flex h-16 w-full items-center justify-center gap-3 rounded-full bg-accent text-[17px] font-semibold text-ink transition-transform active:scale-[.98]">Start <span class="arrow h-5 w-5" data-icon="arrowRight"></span></button>
@@ -369,10 +518,10 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   <!-- Navigation area (grows / shrinks to fit the screen) -->
   <section class="flex min-h-0 flex-1 items-center justify-center px-5">
     <div id="dpad" class="dpad relative aspect-square rounded-full">
-      <button data-key="up" data-repeat class="dpad-hit left-1/4 top-0 h-1/3 w-1/2" aria-label="Up"><span class="h-6 w-6" data-icon="chevUp"></span></button>
-      <button data-key="down" data-repeat class="dpad-hit bottom-0 left-1/4 h-1/3 w-1/2" aria-label="Down"><span class="h-6 w-6" data-icon="chevDown"></span></button>
-      <button data-key="left" data-repeat class="dpad-hit left-0 top-1/4 h-1/2 w-1/3" aria-label="Left"><span class="h-6 w-6" data-icon="chevLeft"></span></button>
-      <button data-key="right" data-repeat class="dpad-hit right-0 top-1/4 h-1/2 w-1/3" aria-label="Right"><span class="h-6 w-6" data-icon="chevRight"></span></button>
+      <button data-key="up" data-repeat class="dpad-hit left-1/4 top-0 h-1/3 w-1/2" aria-label="Up"><span class="h-6 w-6" data-icon="dUp"></span></button>
+      <button data-key="down" data-repeat class="dpad-hit bottom-0 left-1/4 h-1/3 w-1/2" aria-label="Down"><span class="h-6 w-6" data-icon="dDown"></span></button>
+      <button data-key="left" data-repeat class="dpad-hit left-0 top-1/4 h-1/2 w-1/3" aria-label="Left"><span class="h-6 w-6" data-icon="dLeft"></span></button>
+      <button data-key="right" data-repeat class="dpad-hit right-0 top-1/4 h-1/2 w-1/3" aria-label="Right"><span class="h-6 w-6" data-icon="dRight"></span></button>
       <button data-key="ok" class="ok-btn absolute left-1/2 top-1/2 grid h-[24%] w-[24%] place-items-center rounded-full text-[clamp(18px,5.5vw,24px)] font-semibold" style="translate:-50% -50%" aria-label="OK">OK</button>
     </div>
     <div id="touchpad" class="relative hidden aspect-square touch-none overflow-hidden rounded-[36px] border border-white/10 bg-[radial-gradient(circle_at_50%_30%,#191a23,#101118)]" aria-label="Touchpad">
@@ -388,7 +537,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
 
   <!-- Volume · 4 quick keys (uniform 2×2) · channel -->
   <section class="cluster px-6">
-    <div class="key pill flex flex-col items-center justify-between rounded-full py-2" role="group" aria-label="Volume">
+    <div class="key pill flex flex-col items-center justify-between rounded-full py-2" role="group" aria-label="Volume — tap, or drag up and down" data-scrub="volUp|volDown">
       <button data-key="volUp" data-repeat class="grid h-11 w-11 place-items-center rounded-full active:bg-white/5" aria-label="Volume up"><span class="h-5 w-5" data-icon="plus"></span></button>
       <span class="h-5 w-5 opacity-90" data-icon="volume"></span>
       <button data-key="volDown" data-repeat class="grid h-11 w-11 place-items-center rounded-full active:bg-white/5" aria-label="Volume down"><span class="h-5 w-5" data-icon="minus"></span></button>
@@ -399,18 +548,19 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
       <button data-key="menu" class="key k grid place-items-center rounded-full" aria-label="Menu"><span class="h-5 w-5" data-icon="monitor"></span></button>
       <button data-key="input" class="key k grid place-items-center rounded-full" aria-label="Input / Source"><span class="h-5 w-5" data-icon="input"></span></button>
     </div>
-    <div class="key pill flex flex-col items-center justify-between rounded-full py-2" role="group" aria-label="Channel">
+    <div class="key pill flex flex-col items-center justify-between rounded-full py-2" role="group" aria-label="Channel — tap, or drag up and down" data-scrub="chUp|chDown">
       <button data-key="chUp" data-repeat class="grid h-11 w-11 place-items-center rounded-full active:bg-white/5" aria-label="Channel up"><span class="h-5 w-5" data-icon="chevUp"></span></button>
-      <span class="text-[15px] font-medium tracking-wide">CH</span>
+      <span class="font-medium tracking-wide">CH</span>
       <button data-key="chDown" data-repeat class="grid h-11 w-11 place-items-center rounded-full active:bg-white/5" aria-label="Channel down"><span class="h-5 w-5" data-icon="chevDown"></span></button>
     </div>
   </section>
 
-  <!-- Apps · keyboard · voice -->
-  <div class="flex items-center gap-3 px-5">
-    <button id="appsBtn" class="appbar flex flex-1 items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-medium text-ink shadow-[0_10px_30px_rgb(var(--accent-rgb)/0.35)] transition-transform active:scale-[.98]">
+  <!-- Apps · keyboard -->
+  <div class="bar-row">
+    <button id="appsBtn" class="appbar flex flex-1 items-center justify-center gap-2 rounded-full bg-accent font-medium text-ink shadow-[0_10px_30px_rgb(var(--accent-rgb)/0.35)] transition-transform active:scale-[.98]">
       <span class="h-5 w-5" data-icon="apps"></span> App
     </button>
+    <button id="kbdBtn" class="key grid place-items-center rounded-full" aria-label="Keyboard — type on the TV"><span data-icon="keyboard"></span></button>
   </div>
 </main>
 
@@ -439,6 +589,19 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   <div id="sheetBody" class="px-5 pt-2"></div>
 </div>
 
+<!-- On-screen keyboard: types into the text field that's open on the TV (landscape only on phones) -->
+<div id="kbd" role="dialog" aria-modal="true" aria-label="Keyboard">
+  <div class="kb-top">
+    <button id="kbClose" class="kb-ic" type="button" aria-label="Close keyboard"><span data-icon="chevDown"></span></button>
+    <div class="kb-field">
+      <span class="kb-dev"><i id="kbDot"></i><b id="kbDev"></b></span>
+      <span id="kbText" class="kb-text" data-ph="Type here — it appears on your TV" aria-live="polite"></span><span class="kb-caret"></span>
+      <button id="kbClear" class="kb-clear" type="button">Clear</button>
+    </div>
+  </div>
+  <div id="kbKeys" class="kb-keys"></div>
+</div>
+
 <script>
 /* =====================================================================
    MATi-MoTE — Universal TV Remote (PWA)
@@ -447,7 +610,17 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
 
 /* ---------- Icons (24px stroke set) ---------- */
 const P = (d, extra = '') => `<svg viewBox="0 0 24 24" class="h-full w-full" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+/* Bold set for the D-pad arrows */
+const PB = (d) => `<svg viewBox="0 0 24 24" class="h-full w-full" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICONS = {
+  dUp: PB('<path d="M5 15.5 12 8.5l7 7"/>'),
+  dDown: PB('<path d="M5 8.5 12 15.5l7-7"/>'),
+  dLeft: PB('<path d="M15.5 5 8.5 12l7 7"/>'),
+  dRight: PB('<path d="M8.5 5 15.5 12l-7 7"/>'),
+  keyboard: P('<rect x="2.5" y="5.5" width="19" height="13" rx="2.6"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M6.5 12.5h.01M17 12.5h.01M8.5 15.2h7" stroke-width="2.3"/>'),
+  backspace: P('<path d="M8.6 5.5H19.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8.6L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>'),
+  shift: P('<path d="M12 4 4 12.5h4.3V20h7.4v-7.5H20z"/>'),
+  shiftOn: P('<path d="M12 4 4 12.5h4.3V20h7.4v-7.5H20z" fill="currentColor"/>'),
   power: P('<path d="M12 3v8"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/>'),
   sliders: P('<path d="M4 7h9M19 7h1M4 17h2M12 17h8"/><circle cx="16" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
   home: P('<path d="M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z" fill="currentColor" stroke="none"/>'),
@@ -781,7 +954,7 @@ function playClick(kind) {
   } catch {}
 }
 /* One call per button press: vibration and sound are each gated by their own setting. */
-function feedback(kind, opts = {}) { haptic(opts.repeat ? 'repeat' : kind); clickSound(kind); }
+function feedback(kind, opts = {}) { haptic(opts.repeat || opts.scrub ? 'repeat' : kind); clickSound(opts.scrub ? 'type' : kind); }
 
 /* =====================================================================
    DRIVERS — one per TV platform. Each exposes:
@@ -795,17 +968,17 @@ function feedback(kind, opts = {}) { haptic(opts.repeat ? 'repeat' : kind); clic
    ids: known app IDs per platform, most common first. Netflix, Prime Video and Disney+ use different IDs on
    different Samsung model years / regions, so Samsung and LG drivers first ask the TV which apps it has and
    match by ID or by name (match), and only fall back to this list if the TV won't say. */
-const APPS = [
-  { key: 'netflix', name: 'Netflix',     cat: 'Movies & TV', glyph: 'film',  c1: '#43090f', c2: '#120509', glow: '#e50914', match: /netflix/i,
+const APPS = [   // order on screen: Netflix (wide), then YouTube · Spotify, Prime Video · Disney+
+  { key: 'netflix', name: 'Netflix',     cat: 'Movies & TV', glyph: 'film',  c1: '#5c0910', c2: '#1f0306', tint: '229 9 20',   glow: '#e50914', match: /netflix/i,
     ids: { roku: '12',     samsung: ['3201907018807', '11101200001'],   lg: ['netflix'] } },
-  { key: 'youtube', name: 'YouTube',     cat: 'Video',       glyph: 'play',  c1: '#3f0b0b', c2: '#140606', glow: '#ff2d2d', match: /^youtube$/i,
+  { key: 'youtube', name: 'YouTube',     cat: 'Video',       glyph: 'play',  c1: '#650909', c2: '#200303', tint: '255 45 45',  glow: '#ff2d2d', match: /^youtube$/i,
     ids: { roku: '837',    samsung: ['111299001912'],                   lg: ['youtube.leanback.v4'] } },
-  { key: 'prime',   name: 'Prime Video', cat: 'Movies & TV', glyph: 'film',  c1: '#06294a', c2: '#06101c', glow: '#1fa2ff', match: /prime\s*video|amazon/i,
-    ids: { roku: '13',     samsung: ['3201910019365', '3201512006785'], lg: ['amazon', 'com.amazon.amazonvideo.webos'] } },
-  { key: 'disney',  name: 'Disney+',     cat: 'Movies & TV', glyph: 'star',  c1: '#14205c', c2: '#070a1f', glow: '#4f6dff', match: /disney/i,
-    ids: { roku: '291097', samsung: ['3201901017640'],                  lg: ['com.disney.disneyplus-prod'] } },
-  { key: 'spotify', name: 'Spotify',     cat: 'Music',       glyph: 'music', c1: '#07431f', c2: '#04130a', glow: '#1ed760', match: /^spotify/i,
+  { key: 'spotify', name: 'Spotify',     cat: 'Music',       glyph: 'music', c1: '#0b5a29', c2: '#03190b', tint: '30 215 96',  glow: '#1ed760', match: /^spotify/i,
     ids: { roku: '22297',  samsung: ['3201606009684'],                  lg: ['spotify-beehive'] } },
+  { key: 'prime',   name: 'Prime Video', cat: 'Movies & TV', glyph: 'film',  c1: '#073a66', c2: '#03121f', tint: '31 162 255', glow: '#1fa2ff', match: /prime\s*video|amazon/i,
+    ids: { roku: '13',     samsung: ['3201910019365', '3201512006785'], lg: ['amazon', 'com.amazon.amazonvideo.webos'] } },
+  { key: 'disney',  name: 'Disney+',     cat: 'Movies & TV', glyph: 'star',  c1: '#1b2a7a', c2: '#070b24', tint: '79 109 255', glow: '#4f6dff', match: /disney/i,
+    ids: { roku: '291097', samsung: ['3201901017640'],                  lg: ['com.disney.disneyplus-prod'] } },
 ];
 /* Pick the TV's own entry for an app: exact known ID first, then by name. */
 function findInstalled(list, app, platform, idOf, nameOf) {
@@ -825,27 +998,45 @@ function withTimeout(promise, ms, label = 'timeout') {
   return Promise.race([promise, new Promise((_, rej) => (t = setTimeout(() => rej(new Error(label)), ms)))]).finally(() => clearTimeout(t));
 }
 
-/* Local-network fetch: Chrome LNA + no-cors (TVs don't send CORS headers, so responses are opaque). */
+/* Local-network fetch: Chrome LNA + no-cors (TVs don't send CORS headers, so responses are opaque).
+   Once Chrome's local-network permission has been granted we remember it, so reconnects use short
+   timeouts (seconds) instead of the long one that leaves time to answer the permission prompt. */
+let lnaGranted = store.get('mati.lnaOk', false);
 function lanFetch(url, { method = 'GET', timeout = 2500, body } = {}) {
   const ctrl = new AbortController();
   const opts = { method, mode: 'no-cors', cache: 'no-store', signal: ctrl.signal, targetAddressSpace: 'local' };
   if (body !== undefined) opts.body = body;
   const t = setTimeout(() => ctrl.abort(), timeout);
-  return fetch(url, opts).finally(() => clearTimeout(t));
+  return fetch(url, opts).then((r) => { if (!lnaGranted) { lnaGranted = true; store.set('mati.lnaOk', true); } return r; }).finally(() => clearTimeout(t));
 }
+const probeTimeout = () => (lnaGranted ? 4000 : 20000);
 
 class BaseDriver {
-  constructor(device) { this.device = device; this.status = 'idle'; this.onStatus = () => {}; }
+  constructor(device) { this.device = device; this.status = 'idle'; this.onStatus = () => {}; this.onIme = () => {}; }
   canLaunch = true;           // has the App launcher
+  canType = false;            // can type into a text field on the TV (on-screen keyboard)
+  wsBased = false;            // keeps a socket open (Samsung / LG)
   supports() { return true; } // which remote buttons do something
   setStatus(s, msg = '') { this.status = s; this.onStatus(s, msg); }
   async connect() {}
   async send() {}
   async launch() { toast('App launch isn’t supported for this device.'); }
+  async ping() { return true; } // is the link really alive? (heartbeat, after sleep / Wi-Fi change)
   pointer() {}
   click() { return this.send('ok'); }
   inputs() { return null; }
   close() {}
+  /* Commands to HTTP devices run one at a time, in order, so fast presses (or a fast volume swipe)
+     reach the TV exactly in the order they were made. If the device falls far behind, new presses
+     are dropped rather than queued for seconds, so the TV never "keeps going" after you stop. */
+  enqueue(fn) {
+    if ((this.qLen || 0) >= 24) return Promise.reject(new Error('busy'));
+    this.qLen = (this.qLen || 0) + 1;
+    const run = () => Promise.resolve().then(fn).finally(() => { this.qLen--; });
+    const p = (this.q || Promise.resolve()).then(run, run);
+    this.q = p.catch(() => {});
+    return p;
+  }
 }
 
 /* ---- Roku: External Control Protocol over HTTP :8060 ---- */
@@ -858,16 +1049,24 @@ class RokuDriver extends BaseDriver {
     if (!HAS_LNA) this.setStatus('connecting', 'Trying… (needs Chrome 142+ with Local Network Access)');
     else this.setStatus('connecting', 'Allow “local network” access if Chrome asks.');
     try {
-      await lanFetch(`${this.base}/query/device-info`, { timeout: 20000 }); // long timeout: user may be answering the permission prompt
+      await lanFetch(`${this.base}/query/device-info`, { timeout: probeTimeout() }); // long the first time: user may be answering the permission prompt
       this.setStatus('online', 'Connected');
     } catch (e) {
       this.setStatus(HAS_LNA ? 'error' : 'blocked', HAS_LNA ? 'Roku didn’t answer. Check the IP, and that Settings › System › Advanced › Control by mobile apps is enabled.' : 'Your browser blocked the HTTP request. Use Chrome 142+ on Android.');
     }
   }
-  async post(path) {
-    try { await lanFetch(`${this.base}/${path}`, { method: 'POST', timeout: 3000 }); if (this.status !== 'online') this.setStatus('online', 'Connected'); }
-    catch { this.setStatus('error', 'Command failed — Roku unreachable.'); throw new Error('roku'); }
+  post(path) {
+    return this.enqueue(async () => {
+      try { await lanFetch(`${this.base}/${path}`, { method: 'POST', timeout: 2500 }); if (this.status !== 'online') this.setStatus('online', 'Connected'); }
+      catch { this.setStatus('error', 'Command failed — Roku unreachable.'); throw new Error('roku'); }
+    });
   }
+  async ping() { try { await lanFetch(`${this.base}/query/device-info`, { timeout: 2500 }); return true; } catch { return false; } }
+  canType = true;   // ECP "Lit_" keys type into whatever text box is on screen
+  async typeText(str) { for (const ch of str) await this.post(`keypress/Lit_${encodeURIComponent(ch)}`); }
+  async typeBackspace(n = 1) { for (let i = 0; i < n; i++) await this.post('keypress/Backspace'); }
+  typeEnter() { return this.post('keypress/Enter'); }
+  typeClear(n) { return this.typeBackspace(Math.max(1, n || 0)); }
   async send(k) { const key = RokuDriver.KEYS[k]; if (key) await this.post(`keypress/${key}`); }
   async launch(appKey) { const id = APPS.find((a) => a.key === appKey)?.ids.roku; if (id) { await this.post(`launch/${id}`); } } // Roku channel IDs are global
   inputs() { return [['InputTuner', 'Live TV'], ['InputHDMI1', 'HDMI 1'], ['InputHDMI2', 'HDMI 2'], ['InputHDMI3', 'HDMI 3'], ['InputHDMI4', 'HDMI 4'], ['InputAV1', 'AV']]; }
@@ -878,6 +1077,8 @@ class RokuDriver extends BaseDriver {
 class SamsungDriver extends BaseDriver {
   static KEYS = { power: 'KEY_POWER', home: 'KEY_HOME', back: 'KEY_RETURN', up: 'KEY_UP', down: 'KEY_DOWN', left: 'KEY_LEFT', right: 'KEY_RIGHT', ok: 'KEY_ENTER',
     volUp: 'KEY_VOLUP', volDown: 'KEY_VOLDOWN', mute: 'KEY_MUTE', menu: 'KEY_MENU', input: 'KEY_SOURCE', chUp: 'KEY_CHUP', chDown: 'KEY_CHDOWN' };
+  wsBased = true;
+  canType = true;
   trustUrl() { return `https://${this.device.ip}:8002/api/v2/`; }
   connect() {
     this.close();
@@ -885,14 +1086,16 @@ class SamsungDriver extends BaseDriver {
     const name = btoa('MATi-MoTE');
     const token = this.device.token ? `&token=${encodeURIComponent(this.device.token)}` : '';
     const url = `wss://${this.device.ip}:8002/api/v2/channels/samsung.remote.control?name=${name}${token}`;
-    this.listeners = new Set(); this.apps = null; this.appsReq = null; this.noAppList = false; this.noConfirm = false;
+    this.listeners = new Set(); this.apps = null; this.appsReq = null; this.noAppList = false; this.noConfirm = false; this.imeText = '';
     this.setStatus('connecting', 'Connecting… approve “MATi-MoTE” on the TV if asked.');
     return new Promise((resolve) => {
-      let opened = false;
-      try { this.ws = new WebSocket(url); } catch { this.setStatus('error', 'Invalid address.'); return resolve(); }
-      const fail = setTimeout(() => { if (!opened) { try { this.ws.close(); } catch {} this.setStatus('needs-trust', 'No answer. Trust the TV certificate, then retry.'); resolve(); } }, 12000);
-      this.ws.onopen = () => { opened = true; this.tlsOk = true; this.onTls?.(); };
-      this.ws.onmessage = (ev) => {
+      let opened = false, ws;
+      try { ws = this.ws = new WebSocket(url); } catch { this.setStatus('error', 'Invalid address.'); return resolve(); }
+      const mine = () => ws === this.ws; // events from an older, replaced socket are ignored
+      const fail = setTimeout(() => { if (!opened && mine()) { try { ws.close(); } catch {} this.setStatus('needs-trust', 'No answer. Trust the TV certificate, then retry.'); } resolve(); }, 12000);
+      ws.onopen = () => { if (!mine()) return; opened = true; this.tlsOk = true; this.onTls?.(); };
+      ws.onmessage = (ev) => {
+        if (!mine()) return;
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         this.listeners.forEach((fn) => fn(m));
         if (m.event === 'ms.channel.connect') {
@@ -904,12 +1107,42 @@ class SamsungDriver extends BaseDriver {
           clearTimeout(fail); this.setStatus('error', 'Access denied on the TV. Allow it under Settings › General › External Device Manager › Device Connection Manager.'); resolve();
         } else if (m.event === 'ms.channel.timeOut') {
           clearTimeout(fail); this.setStatus('needs-approval', 'The TV prompt timed out — tap Connect and approve on the TV.'); resolve();
+        } else if (m.event === 'ed.installedApp.get') {
+          this.answers = true;
+        } else if (m.event === 'ms.remote.imeStart') {          // a text box opened on the TV
+          this.imeText = ''; this.onIme(true);
+        } else if (m.event === 'ms.remote.imeUpdate') {
+          if (typeof m.data === 'string') this.imeText = SamsungDriver.unb64(m.data);
+          this.onIme(true, this.imeText);
+        } else if (m.event === 'ms.remote.imeEnd') {
+          this.onIme(false);
         }
       };
-      this.ws.onerror = () => { if (!opened) { clearTimeout(fail); this.setStatus('needs-trust', 'Secure connection refused. Tap “Trust TV certificate”, accept the warning, then Connect.'); resolve(); } };
-      this.ws.onclose = () => { if (this.status === 'online') this.setStatus('error', 'Disconnected — tap the device to reconnect.'); };
+      ws.onerror = () => { if (!opened && mine()) { clearTimeout(fail); this.setStatus('needs-trust', 'Secure connection refused. Tap “Trust TV certificate”, accept the warning, then Connect.'); resolve(); } };
+      ws.onclose = () => { if (mine() && this.status === 'online') { this.ws = null; this.setStatus('error', 'Connection lost — reconnecting…'); } };
     });
   }
+  /* Heartbeat: ask the TV for something cheap and see whether it answers. Firmware that never answers
+     (no app list) can only be judged by the socket state. */
+  async ping() {
+    const ws = this.ws; if (!ws || ws.readyState !== 1) return false;
+    if (this.noAppList || !this.answers) return true;
+    const wait = this.waitFor(() => true, 2500);
+    try { ws.send(JSON.stringify({ method: 'ms.channel.emit', params: { event: 'ed.installedApp.get', to: 'host' } })); } catch { return false; }
+    return !!(await wait);
+  }
+  /* Typing: the TV's text box mirrors the string we send (SendInputString), so every change sends
+     the whole text; Enter = SendInputEnd. */
+  static b64(str) { let bin = ''; new TextEncoder().encode(str).forEach((x) => { bin += String.fromCharCode(x); }); return btoa(bin); }
+  static unb64(str) { try { return new TextDecoder().decode(Uint8Array.from(atob(str), (c) => c.charCodeAt(0))); } catch { return String(str || ''); } }
+  setInput(full) {
+    this.raw({ method: 'ms.remote.control', params: { Cmd: SamsungDriver.b64(full), DataOfCmd: 'base64', TypeOfRemote: 'SendInputString' } });
+    this.imeText = full;
+  }
+  async typeText(str) { this.setInput((this.imeText || '') + str); }
+  async typeBackspace(n = 1) { const t = [...(this.imeText || '')]; this.setInput(t.slice(0, Math.max(0, t.length - n)).join('')); }
+  async typeEnter() { this.raw({ method: 'ms.remote.control', params: { TypeOfRemote: 'SendInputEnd' } }); }
+  async typeClear() { this.setInput(''); }
   raw(obj) {
     if (!this.ws || this.ws.readyState !== 1) { this.setStatus('error', 'Not connected.'); throw new Error('samsung'); }
     this.ws.send(JSON.stringify(obj));
@@ -990,18 +1223,22 @@ class LGDriver extends BaseDriver {
   static PERMS = ['LAUNCH', 'LAUNCH_WEBAPP', 'APP_TO_APP', 'CONTROL_AUDIO', 'CONTROL_DISPLAY', 'CONTROL_INPUT_JOYSTICK', 'CONTROL_INPUT_MEDIA_PLAYBACK',
     'CONTROL_INPUT_TV', 'CONTROL_INPUT_TEXT', 'CONTROL_MOUSE_AND_KEYBOARD', 'CONTROL_POWER', 'CONTROL_TV_SCREEN', 'READ_INSTALLED_APPS',
     'READ_INPUT_DEVICE_LIST', 'READ_CURRENT_CHANNEL', 'READ_RUNNING_APPS', 'READ_TV_CHANNEL_LIST', 'READ_POWER_STATE', 'WRITE_NOTIFICATION_TOAST'];
+  wsBased = true;
+  canType = true;
   trustUrl() { return `https://${this.device.ip}:3001/`; }
   connect() {
     this.close();
     this.seq = 0; this.pending = new Map(); this.playing = true; this.apps = null;
     this.setStatus('connecting', 'Connecting… accept the pairing prompt on the TV.');
     return new Promise((resolve) => {
-      let opened = false;
-      try { this.ws = new WebSocket(`wss://${this.device.ip}:3001/`); } catch { this.setStatus('error', 'Invalid address.'); return resolve(); }
-      const fail = setTimeout(() => { if (this.status !== 'online') { if (!opened) this.setStatus('needs-trust', 'No answer. Trust the TV certificate, then retry.'); resolve(); } }, 30000);
-      this.ws.onopen = () => {
+      let opened = false, ws;
+      try { ws = this.ws = new WebSocket(`wss://${this.device.ip}:3001/`); } catch { this.setStatus('error', 'Invalid address.'); return resolve(); }
+      const mine = () => ws === this.ws; // events from an older, replaced socket are ignored
+      const fail = setTimeout(() => { if (mine() && this.status !== 'online' && !opened) this.setStatus('needs-trust', 'No answer. Trust the TV certificate, then retry.'); resolve(); }, 30000);
+      ws.onopen = () => {
+        if (!mine()) return;
         opened = true; this.tlsOk = true; this.onTls?.();
-        this.ws.send(JSON.stringify({
+        ws.send(JSON.stringify({
           type: 'register', id: 'register_0',
           payload: {
             forcePairing: false, pairingType: 'PROMPT',
@@ -1010,7 +1247,8 @@ class LGDriver extends BaseDriver {
           },
         }));
       };
-      this.ws.onmessage = async (ev) => {
+      ws.onmessage = async (ev) => {
+        if (!mine()) return;
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.id === 'register_0') {
           if (m.type === 'response' && m.payload?.pairingType === 'PROMPT') this.setStatus('needs-approval', 'Accept “MATi-MoTE” on your TV screen.');
@@ -1018,35 +1256,50 @@ class LGDriver extends BaseDriver {
             clearTimeout(fail);
             if (m.payload?.['client-key']) { this.device.token = m.payload['client-key']; save(); }
             await this.openPointer().catch(() => {});
+            if (!mine()) return;
+            // Tell us whenever a text box gets focus on the TV, so the keyboard can be offered
+            try { ws.send(JSON.stringify({ type: 'subscribe', id: 'ime_sub', uri: 'ssap://com.webos.service.ime/registerRemoteKeyboard' })); } catch {}
             this.setStatus('online', 'Connected'); resolve();
           } else if (m.type === 'error') { clearTimeout(fail); this.setStatus('error', `TV refused pairing: ${m.error || 'unknown error'}`); resolve(); }
           return;
         }
+        if (m.id === 'ime_sub') { const w = m.payload?.currentWidget; if (w) this.onIme(!!w.focus); return; }
         const p = this.pending.get(m.id);
-        if (p) { this.pending.delete(m.id); m.type === 'error' ? p.reject(new Error(m.error)) : p.resolve(m.payload); }
+        if (p) { this.pending.delete(m.id); m.type === 'error' ? p.reject(new Error(m.error || 'lg-error')) : p.resolve(m.payload); }
       };
-      this.ws.onerror = () => { if (!opened) { clearTimeout(fail); this.setStatus('needs-trust', 'Secure connection refused. Tap “Trust TV certificate”, accept the warning, then Connect.'); resolve(); } };
-      this.ws.onclose = () => { if (this.status === 'online') this.setStatus('error', 'Disconnected — tap the device to reconnect.'); };
+      ws.onerror = () => { if (!opened && mine()) { clearTimeout(fail); this.setStatus('needs-trust', 'Secure connection refused. Tap “Trust TV certificate”, accept the warning, then Connect.'); resolve(); } };
+      ws.onclose = () => { if (mine() && this.status === 'online') { this.ws = null; this.setStatus('error', 'Connection lost — reconnecting…'); } };
     });
   }
   request(uri, payload) {
     if (!this.ws || this.ws.readyState !== 1) { this.setStatus('error', 'Not connected.'); return Promise.reject(new Error('lg')); }
     const id = `req_${++this.seq}`;
     this.ws.send(JSON.stringify({ type: 'request', id, uri, ...(payload ? { payload } : {}) }));
-    return withTimeout(new Promise((resolve, reject) => this.pending.set(id, { resolve, reject })), 5000);
+    return withTimeout(new Promise((resolve, reject) => this.pending.set(id, { resolve, reject })), 5000).finally(() => this.pending.delete(id));
+  }
+  async ping() {
+    if (!this.ws || this.ws.readyState !== 1) return false;
+    try { await withTimeout(this.request('ssap://audio/getVolume'), 3000); return true; }
+    catch (e) { return !/^(timeout|lg)$/.test(e?.message); } // an error *reply* still means the TV is there
   }
   async openPointer() {
     const res = await this.request('ssap://com.webos.service.networkinput/getPointerInputSocket');
     if (!res?.socketPath) return;
     const url = res.socketPath.replace(/^ws:/, 'wss:').replace(':3000/', ':3001/');
     await new Promise((resolve) => {
-      this.ptr = new WebSocket(url);
-      this.ptr.onopen = resolve;
-      this.ptr.onerror = resolve;
-      this.ptr.onclose = () => { this.ptr = null; };
+      const ptr = this.ptr = new WebSocket(url);
+      ptr.onopen = resolve;
+      ptr.onerror = resolve;
+      ptr.onclose = () => { if (this.ptr === ptr) this.ptr = null; };
+      setTimeout(resolve, 4000);
     });
   }
-  ptrSend(s) { if (this.ptr && this.ptr.readyState === 1) { this.ptr.send(s); return true; } return false; }
+  ptrSend(s) {
+    if (this.ptr && this.ptr.readyState === 1) { this.ptr.send(s); return true; }
+    // pointer socket dropped while the main link is fine: reopen it quietly for the next press
+    if (!this.ptrOpening && this.ws && this.ws.readyState === 1) this.ptrOpening = this.openPointer().catch(() => {}).finally(() => { this.ptrOpening = null; });
+    return false;
+  }
   async send(k) {
     if (k === 'power') return this.request('ssap://system/turnOff');
     if (k === 'input') return this.request('ssap://system.launcher/launch', { id: 'com.webos.app.inputpicker' });
@@ -1058,6 +1311,10 @@ class LGDriver extends BaseDriver {
     if (k === 'mute') { this.muted = !this.muted; return this.request('ssap://audio/setMute', { mute: this.muted }); }
     if (fb[k]) return this.request(fb[k]);
   }
+  typeText(str) { return this.request('ssap://com.webos.service.ime/insertText', { text: str, replace: false }); }
+  typeBackspace(n = 1) { return this.request('ssap://com.webos.service.ime/deleteCharacters', { count: n }); }
+  typeEnter() { return this.request('ssap://com.webos.service.ime/sendEnterKey'); }
+  typeClear(n) { return this.typeBackspace(n || 64); }
   pointer(dx, dy) { this.ptrSend(`type:move\ndx:${Math.round(dx)}\ndy:${Math.round(dy)}\ndown:0\n\n`); }
   click() { if (!this.ptrSend('type:click\n\n')) return this.send('ok'); }
   /* The TV's launcher entries: [{ id, title }] — used to find the real ID of each app on this model. */
@@ -1099,10 +1356,13 @@ class LanHttpDriver extends BaseDriver {
     try { await this.probe(); this.setStatus('online', 'Connected'); }
     catch { this.setStatus(HAS_LNA ? 'error' : 'blocked', HAS_LNA ? `${this.label} didn’t answer. Check the IP address and that it’s on the same Wi-Fi.` : 'Your browser blocked the request. Use Chrome 142+ on Android.'); }
   }
-  async probe() { await lanFetch(this.base() + this.probePath(), { timeout: 20000 }); }
-  async call(path, opts = {}) {
-    try { await lanFetch(this.base() + path, { timeout: 3000, ...opts }); if (this.status !== 'online') this.setStatus('online', 'Connected'); }
-    catch { this.setStatus('error', `${this.label} didn’t respond.`); throw new Error('lan'); }
+  async probe(timeout = probeTimeout()) { await lanFetch(this.base() + this.probePath(), { timeout }); }
+  async ping() { try { await lanFetch(this.base() + this.probePath(), { timeout: 2500 }); return true; } catch { return false; } }
+  call(path, opts = {}) {
+    return this.enqueue(async () => {
+      try { await lanFetch(this.base() + path, { timeout: 2500, ...opts }); if (this.status !== 'online') this.setStatus('online', 'Connected'); }
+      catch { this.setStatus('error', `${this.label} didn’t respond.`); throw new Error('lan'); }
+    });
   }
 }
 
@@ -1304,28 +1564,164 @@ function compatNote(brand) {
 const STATUS_COLOR = { idle: 'bg-zinc-500', connecting: 'bg-amber-400 animate-pulse', online: 'bg-emerald-400', 'needs-trust': 'bg-amber-400', 'needs-approval': 'bg-amber-400 animate-pulse', blocked: 'bg-red-500', error: 'bg-red-500' };
 let lastStatusMsg = '';
 
-function connectActive() {
-  if (state.driver) state.driver.close();
-  state.driver = null;
+/* Multi-device: switching remotes keeps the previous TV's connection warm for a while, so jumping
+   back to it is instant instead of re-pairing. Parked connections close themselves when idle. */
+const pool = new Map();             // device id → { drv, key, timer }
+const POOL_IDLE_MS = 90 * 1000;
+const poolKey = (d) => `${d.brand}|${d.ip}|${d.spotifyDeviceId || ''}`;
+function park(drv) {
+  const id = drv.device.id;
+  if (!state.devices.some((d) => d.id === id)) { drv.close(); return; }
+  const old = pool.get(id); if (old && old.drv !== drv) { clearTimeout(old.timer); old.drv.close(); }
+  pool.set(id, { drv, key: poolKey(drv.device), timer: setTimeout(() => { drv.close(); pool.delete(id); }, POOL_IDLE_MS) });
+}
+
+function connectActive({ reuse = false } = {}) {
   const dev = activeDevice();
+  const prev = state.driver;
+  state.driver = null;
+  if (prev) {
+    if (reuse && dev && prev.device.id === dev.id && poolKey(prev.device) === prev._key) { state.driver = prev; renderPill(); applyCapabilities(prev); conn.check(); return; }
+    if (dev && prev.device.id === dev.id) prev.close(); else park(prev);
+  }
+  cmdBuf.length = 0;
+  conn.reset();
   renderPill();
   if (!dev) return;
   if (!BRANDS[dev.brand]?.Driver) { applyCapabilities(null); return; }
-  const drv = new BRANDS[dev.brand].Driver(dev);
+  let drv = null;
+  const parked = pool.get(dev.id);
+  if (parked) {
+    clearTimeout(parked.timer); pool.delete(dev.id);
+    if (reuse && parked.key === poolKey(dev) && ['online', 'connecting', 'needs-approval'].includes(parked.drv.status)) drv = parked.drv;
+    else parked.drv.close();
+  }
+  const reused = !!drv;
+  if (!drv) drv = new BRANDS[dev.brand].Driver(dev);
+  drv._key = poolKey(dev);
   drv.onStatus = (s, msg) => {
-    if (drv !== state.driver) return; // a replaced driver
+    const prevS = drv._prevStatus; drv._prevStatus = s;
+    if (drv !== state.driver) return; // a parked / replaced driver
     lastStatusMsg = msg;
     renderPill();
-    if (s === 'online') { failCount = 0; clearTimeout(troubleTimer); troubleTimer = null; if (troubleOpenFor === dev.id) closeModal(); }
-    else if (msg && s !== 'connecting' && !trust.active) toast(esc(msg), 4200);
+    conn.onStatus(drv, s, prevS);
+    if (s === 'online') {
+      failCount = 0; clearTimeout(troubleTimer); troubleTimer = null; if (troubleOpenFor === dev.id) closeModal();
+      if (conn.dropped) { conn.dropped = false; toast('Reconnected ✓', 1400); }
+    } else if (msg && s !== 'connecting' && s !== prevS && !trust.active && !(s === 'error' && (prevS === 'online' || conn.dropped))) toast(esc(msg), 4200);
     if (s !== 'online') armTroubleshoot(dev);
+    if (s !== 'online') tvTyping(false);
     if (sheetView === 'editor' || sheetView === 'devices') refreshSheet();
   };
   drv.onTls = () => { if (trust.active && trust.devId === dev.id) trustPassed(dev); };
+  drv.onIme = (focused, text) => { if (drv === state.driver) tvTyping(focused, text); };
   state.driver = drv;
   applyCapabilities(drv);
-  drv.connect();
+  if (reused) { drv._prevStatus = drv.status; renderPill(); conn.check(); }
+  else drv.connect();
 }
+
+/* ---- Connection manager: keeps the link up on its own ----
+   • drops → reconnect at once, then with exponential back-off + jitter (0.4s → 15s)
+   • heartbeat every 20s while the app is open and idle, so a dead link is found before you press
+   • re-checks the instant you come back to the app, the phone goes online, or the network changes
+   • presses made while reconnecting are replayed in order once back — but only if they're still
+     fresh (2.5s), so the TV never does something you pressed long ago
+   • if a TV stays unreachable, looks for it at a new IP address on the same network (Chrome) */
+const cmdBuf = [];
+const CMD_TTL = 2500;
+let lastSendAt = 0;
+function bufferCmd(key) { cmdBuf.push({ key, at: Date.now() }); if (cmdBuf.length > 20) cmdBuf.shift(); }
+async function flushCmdBuf(drv) {
+  const now = Date.now();
+  const items = cmdBuf.splice(0).filter((c) => now - c.at < CMD_TTL);
+  for (const c of items) { if (drv !== state.driver) return; try { await drv.send(c.key); } catch { return; } }
+}
+const conn = {
+  attempt: 0, timer: null, hb: null, dropped: false, checking: false,
+  reset() { clearTimeout(this.timer); this.timer = null; this.attempt = 0; this.dropped = false; },
+  delay() { return Math.min(15000, 400 * 2 ** this.attempt) * (0.75 + Math.random() * 0.5); },
+  onStatus(drv, s, prev) {
+    if (s === 'online') {
+      clearTimeout(this.timer); this.timer = null; this.attempt = 0;
+      this.startHeartbeat(); flushCmdBuf(drv);
+    } else if (s === 'error') {
+      if (prev === 'online') { this.dropped = true; this.attempt = 0; this.schedule(250); }
+      else this.schedule();
+    }
+  },
+  schedule(ms) {
+    if (this.timer || trust.active || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      const drv = state.driver;
+      if (!drv || drv.status !== 'error' || trust.active) return;
+      this.attempt++;
+      if (this.attempt === 4) relocate.maybe(activeDevice());
+      drv.connect();
+    }, ms ?? this.delay());
+  },
+  kick() { clearTimeout(this.timer); this.timer = null; this.attempt = 0; this.schedule(120); },
+  /* Make sure the link is really alive (sockets can look open after sleep or a Wi-Fi switch). */
+  async check() {
+    const drv = state.driver;
+    if (!drv || this.checking || trust.active) return;
+    if (drv.status === 'error') { this.kick(); return; }
+    if (drv.status !== 'online') return;
+    this.checking = true;
+    const ok = await drv.ping().catch(() => false);
+    this.checking = false;
+    if (!ok && drv === state.driver && drv.status === 'online') { this.dropped = true; drv.close(); drv.setStatus('connecting', 'Reconnecting…'); drv.connect(); }
+  },
+  startHeartbeat() {
+    clearInterval(this.hb);
+    this.hb = setInterval(() => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSendAt > 15000) this.check();
+    }, 20000);
+  },
+};
+addEventListener('online', () => { conn.kick(); setTimeout(() => conn.check(), 600); });
+addEventListener('offline', () => {
+  const d = state.driver;
+  if (d && d.status === 'online') { conn.dropped = true; d.setStatus('error', 'Your phone is offline — MATi reconnects when Wi-Fi is back.'); }
+});
+try { navigator.connection?.addEventListener('change', () => setTimeout(() => conn.check(), 800)); } catch {}
+addEventListener('pageshow', (e) => { if (e.persisted) conn.check(); });
+
+/* TV got a new IP address (DHCP)? Look for the same kind of device on the same network and offer it. */
+const relocate = {
+  tried: new Set(),
+  PORTS: { roku: [8060, '/'], samsung: [8001, '/api/v2/'], lg: [3000, '/'], bose: [8090, '/info'] },
+  async maybe(dev) {
+    if (!dev || !HAS_LNA || !lnaGranted || this.tried.has(dev.id) || !this.PORTS[dev.brand] || !validIp(dev.ip)) return;
+    this.tried.add(dev.id);
+    const [port, path] = this.PORTS[dev.brand];
+    const prefix = dev.ip.split('.').slice(0, 3).join('.');
+    const taken = new Set(state.devices.map((d) => d.ip));
+    const hosts = [];
+    for (let i = 1; i <= 254; i++) { const ip = `${prefix}.${i}`; if (!taken.has(ip)) hosts.push(ip); }
+    const found = [];
+    const worker = async () => {
+      while (hosts.length && found.length < 2 && state.driver?.status !== 'online') {
+        const ip = hosts.shift();
+        try { await lanFetch(`http://${ip}:${port}${path}`, { timeout: 1200 }); found.push(ip); } catch {}
+      }
+    };
+    await Promise.all(Array.from({ length: 24 }, worker));
+    if (found.length !== 1 || activeDevice()?.id !== dev.id || state.driver?.status === 'online') return;
+    const ip = found[0];
+    openModal(`
+      <div class="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-accent/15 text-accent"><span class="h-8 w-8" data-icon="scan"></span></div>
+      <h2 id="modalTitle" class="text-[18px] font-semibold">Found it at a new address</h2>
+      <p class="mt-2 text-[13px] leading-5 text-zinc-400">${esc(dev.name)} isn’t answering at <span class="font-mono text-zinc-200">${esc(dev.ip)}</span>, but a ${esc(BRANDS[dev.brand].name)} device answered at <span class="font-mono text-zinc-200">${esc(ip)}</span>. Your router probably gave it a new address.</p>
+      <div class="mt-5 grid grid-cols-2 gap-2">
+        <button id="rlKeep" ${btn('bg-white/5')}>Keep old</button>
+        <button id="rlUse" ${btn('bg-accent text-ink')}>Use ${esc(ip.split('.').pop())}</button>
+      </div>`);
+    $('#rlKeep').addEventListener('click', closeModal);
+    $('#rlUse').addEventListener('click', () => { closeModal(); dev.ip = ip; save(); connectActive(); toast(`Updated to ${esc(ip)} — connecting…`); });
+  },
+};
 /* Dim the buttons a device can't use (e.g. channel keys on a speaker). */
 function applyCapabilities(drv) {
   document.querySelectorAll('#app [data-key]').forEach((el) => {
@@ -1333,8 +1729,9 @@ function applyCapabilities(drv) {
     el.classList.toggle('opacity-30', off);
     el.setAttribute('aria-disabled', off);
   });
-  // App launcher only exists on TVs / Roku
+  // App launcher only exists on TVs / Roku; typing only on TVs that accept text
   $('#appsBtn').classList.toggle('opacity-40', !!drv && !drv.canLaunch);
+  $('#kbdBtn').classList.toggle('opacity-40', !!drv && !drv.canType);
 }
 
 /* ---- Troubleshooting: if a TV stays unreachable, walk the user through the usual causes ---- */
@@ -1456,10 +1853,17 @@ async function press(key, opts = {}) {
   if (!dev) { openDevices(); return; }
   const drv = state.driver;
   if (!drv) return;
-  if (!drv.supports(key)) { if (!opts.repeat) haptic('error'); toast(`Not available on ${esc(BRANDS[dev.brand].name)}`); return; }
+  if (!drv.supports(key)) { if (!opts.repeat && !opts.scrub) haptic('error'); toast(`Not available on ${esc(BRANDS[dev.brand].name)}`); return; }
   if (key === 'input' && drv.inputs && drv.inputs()) { openInputs(); return; }
+  // Reconnecting right now: hold the press and send it the moment the link is back (if still fresh)
+  if ((drv.status === 'connecting' && (conn.dropped || drv.wsBased)) || (drv.status === 'error' && conn.timer)) { bufferCmd(key); return; }
+  lastSendAt = Date.now();
   try { await drv.send(key); }
-  catch { if (++failCount >= 3 && !troubleDismissed.has(dev.id)) openTroubleshoot(dev); }
+  catch (e) {
+    if (e?.message === 'busy') return;          // device is behind; this press was skipped on purpose
+    if (drv.wsBased) { bufferCmd(key); conn.kick(); }
+    if (++failCount >= 3 && !troubleDismissed.has(dev.id)) openTroubleshoot(dev);
+  }
 }
 
 /* =====================================================================
@@ -1471,7 +1875,127 @@ function renderPill() {
   $('#pillIcon').innerHTML = dev ? DEVICE_ICONS[dev.icon]?.svg || DEVICE_ICONS.tv.svg : ICONS.plusCircle;
   const s = state.driver?.status || 'idle';
   $('#pillDot').className = `h-2 w-2 shrink-0 rounded-full ${dev ? STATUS_COLOR[s] : 'hidden'}`;
+  if (kb.open) { $('#kbDot').className = STATUS_COLOR[s]; $('#kbDev').textContent = dev ? dev.name : ''; }
 }
+
+/* =====================================================================
+   On-screen keyboard — types into the text box that's open on the TV (YouTube / Netflix search,
+   sign-in fields …). Phones use it in landscape; held upright they get the rotate prompt.
+   ===================================================================== */
+const kb = { open: false, layer: 'abc', shift: 0, text: '', lastShift: 0, warned: 0 };   // shift: 0 off · 1 next letter · 2 caps lock
+const KB_LAYERS = {
+  abc: ['qwertyuiop', 'asdfghjkl', ['⇧', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '⌫'], ['123', ',', ' ', '.', '⏎']],
+  num: ['1234567890', ['-', '/', ':', ';', '(', ')', '$', '&', '@', '"'], ['#+=', '.', ',', '?', '!', "'", '+', '*', '⌫'], ['ABC', '@', ' ', '.', '⏎']],
+  sym: [['[', ']', '{', '}', '#', '%', '^', '*', '+', '='], ['_', '\\', '|', '~', '<', '>', '€', '£', '¥', '•'], ['123', '.', ',', '?', '!', "'", '`', '…', '⌫'], ['ABC', '@', ' ', '.', '⏎']],
+};
+function renderKb() {
+  const rows = KB_LAYERS[kb.layer];
+  const upper = kb.layer === 'abc' && kb.shift > 0;
+  $('#kbKeys').innerHTML = rows.map((row, ri) => {
+    const keys = (typeof row === 'string' ? [...row] : row).map((k) => {
+      if (k === '⇧') return `<button class="kb-key mod wide ${kb.shift ? 'on' : ''} ${kb.shift === 2 ? 'lock' : ''}" data-k="shift" aria-label="Shift"><span>${kb.shift ? ICONS.shiftOn : ICONS.shift}</span></button>`;
+      if (k === '⌫') return `<button class="kb-key mod wide" data-k="bksp" aria-label="Delete"><span>${ICONS.backspace}</span></button>`;
+      if (k === '123' || k === 'ABC' || k === '#+=') return `<button class="kb-key mod wide" data-k="layer:${k === '123' ? 'num' : k === 'ABC' ? 'abc' : 'sym'}">${k}</button>`;
+      if (k === ' ') return `<button class="kb-key mod space" data-k=" " aria-label="Space">space</button>`;
+      if (k === '⏎') return `<button class="kb-key go" data-k="enter" aria-label="Enter">Go</button>`;
+      const ch = upper ? k.toUpperCase() : k;
+      return `<button class="kb-key" data-k="${esc(ch)}">${esc(ch)}</button>`;
+    }).join('');
+    return `<div class="kb-row ${ri === 1 && kb.layer === 'abc' ? 'half' : ''}">${keys}</div>`;
+  }).join('');
+}
+function kbShowText() {
+  const el = $('#kbText');
+  el.innerHTML = kb.text ? `<span>${esc(kb.text).replace(/ /g, '&nbsp;')}</span>` : '';
+}
+/* Keystrokes go out in order; ones typed while the previous send is still on its way are merged, so
+   fast typing stays fast even on HTTP devices. */
+const kbOps = []; let kbBusy = false;
+function kbOp(op) {
+  const last = kbOps[kbOps.length - 1];
+  if (op.t === 'text' && last?.t === 'text') last.s += op.s;
+  else if (op.t === 'del' && last?.t === 'del') last.n += op.n;
+  else kbOps.push(op);
+  kbPump();
+}
+async function kbPump() {
+  if (kbBusy) return; kbBusy = true;
+  while (kbOps.length) {
+    const op = kbOps.shift(), d = state.driver;
+    try {
+      if (!d || !d.canType) throw new Error('no-typing');
+      if (d.status !== 'online') throw new Error('offline');
+      if (op.t === 'text') await d.typeText(op.s);
+      else if (op.t === 'del') await d.typeBackspace(op.n);
+      else if (op.t === 'enter') await d.typeEnter();
+      else if (op.t === 'clear') await d.typeClear(op.n);
+    } catch (e) {
+      kbOps.length = 0;
+      if (Date.now() - kb.warned > 4000) { kb.warned = Date.now(); haptic('error'); toast(d && d.status !== 'online' ? 'Not connected to the TV — typing paused.' : 'The TV didn’t take that. Make sure a text box is selected on the TV.', 3200); }
+      if (d?.wsBased && d.status === 'error') conn.kick();
+    }
+  }
+  kbBusy = false;
+}
+function kbKey(k) {
+  if (k === 'shift') {
+    const now = Date.now();
+    kb.shift = kb.shift === 0 ? (now - kb.lastShift < 320 ? 2 : 1) : kb.shift === 1 && now - kb.lastShift < 320 ? 2 : 0;
+    kb.lastShift = now; feedback('type'); renderKb(); return;
+  }
+  if (k.startsWith('layer:')) { kb.layer = k.slice(6); kb.shift = 0; feedback('type'); renderKb(); return; }
+  if (k === 'bksp') { feedback('del'); if (kb.text) kb.text = [...kb.text].slice(0, -1).join(''); kbShowText(); kbOp({ t: 'del', n: 1 }); return; }
+  if (k === 'enter') { feedback('ok'); kbOp({ t: 'enter' }); return; }
+  feedback('type');
+  kb.text += k; kbShowText(); kbOp({ t: 'text', s: k });
+  if (kb.shift === 1) { kb.shift = 0; renderKb(); }
+}
+function openKeyboard() {
+  const dev = activeDevice();
+  if (!dev) { openDevices(); return; }
+  if (state.driver && !state.driver.canType) { toast(`${esc(BRANDS[dev.brand].name)} can’t receive typing.`); return; }
+  if (sheetOpen) closeSheet();
+  if (modalOpen) closeModal();
+  Object.assign(kb, { open: true, layer: 'abc', shift: 0, text: state.driver?.imeText || '' });
+  document.documentElement.classList.add('kbd-open');
+  renderKb(); kbShowText(); renderPill();
+  try { screen.orientation.lock('landscape').catch(() => {}); } catch {}   // installed Android app: turn for the user
+  try { if (!history.state?.kbd) history.pushState({ kbd: 1 }, ''); } catch {}  // Android back button closes it
+}
+function closeKeyboard(fromHistory = false) {
+  if (!kb.open) return;
+  kb.open = false;
+  document.documentElement.classList.remove('kbd-open');
+  try { screen.orientation.lock('portrait').catch(() => {}); } catch {}
+  if (!fromHistory) { try { if (history.state?.kbd) history.back(); } catch {} }
+}
+addEventListener('popstate', () => { if (kb.open) closeKeyboard(true); });
+/* The TV says a text box is (or isn't) focused: light up the keyboard button and offer it. */
+let tvTypingToastAt = 0;
+function tvTyping(focused, text) {
+  $('#kbdBtn')?.classList.toggle('tv-typing', !!focused);
+  if (typeof text === 'string' && kb.open && !kbOps.length && !kbBusy) { kb.text = text; kbShowText(); }
+  if (focused && !kb.open && Date.now() - tvTypingToastAt > 20000) { tvTypingToastAt = Date.now(); toast('Your TV is waiting for text — tap the keyboard button to type.', 3500); }
+}
+(() => {
+  const keys = $('#kbKeys');
+  let repT, repI;
+  const stopRep = () => { clearTimeout(repT); clearInterval(repI); };
+  keys.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.kb-key'); if (!b) return;
+    e.preventDefault();
+    b.classList.add('down');
+    const k = b.dataset.k;
+    kbKey(k);
+    if (k === 'bksp') { stopRep(); repT = setTimeout(() => { repI = setInterval(() => kbKey('bksp'), 70); }, 420); }
+  });
+  const up = (e) => { stopRep(); keys.querySelectorAll('.kb-key.down').forEach((x) => x.classList.remove('down')); };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => keys.addEventListener(ev, up));
+  keys.addEventListener('contextmenu', (e) => e.preventDefault());
+  $('#kbClose').addEventListener('click', () => { feedback('key'); closeKeyboard(); });
+  $('#gateKbdBack').addEventListener('click', () => { feedback('key'); closeKeyboard(); });
+  $('#kbClear').addEventListener('click', () => { feedback('del'); const n = [...kb.text].length; kb.text = ''; kbShowText(); kbOps.length = 0; kbOp({ t: 'clear', n }); });
+})();
 
 function setMode(mode) {
   state.settings.mode = mode; save();
@@ -1491,6 +2015,7 @@ function setMode(mode) {
 function bindKeys() {
   document.querySelectorAll('[data-key]').forEach((el) => {
     const key = el.dataset.key;
+    if (el.closest('[data-scrub]')) { el.addEventListener('click', (e) => { if (e.detail === 0) press(key); }); return; } // rockers: see bindScrub
     const repeat = el.hasAttribute('data-repeat');
     let t1, t2;
     const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove('pressed'); };
@@ -1505,6 +2030,89 @@ function bindKeys() {
     el.addEventListener('click', (e) => { if (e.detail === 0) press(key); }); // keyboard activation
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   });
+}
+
+/* Volume / channel rockers: tap the top or bottom half, hold to repeat, or drag up/down anywhere on
+   them to step as fast as your finger moves (faster drag = smaller steps), and flick to keep going. */
+function bindScrub(pill) {
+  const [upKey, downKey] = pill.dataset.scrub.split('|');
+  const label = upKey === 'volUp' ? 'Vol' : 'CH';
+  const bubble = document.createElement('div'); bubble.className = 'scrub-bubble'; document.body.appendChild(bubble);
+  let pid = null, y0 = 0, yLast = 0, tLast = 0, v = 0, acc = 0, moved = false, held = false, net = 0, tex = 0;
+  let holdT, holdI, raf = 0, hideT, btnEl = null;
+  const scale = () => parseFloat(getComputedStyle($('#app')).getPropertyValue('--s')) || 1;
+  const yOf = (e) => localPt(e.clientX, e.clientY)[1];
+  const halfKey = (y) => { const r = pill.getBoundingClientRect(); return y < r.top + r.height / 2 ? upKey : downKey; };
+  const showBubble = () => {
+    const r = pill.getBoundingClientRect();
+    bubble.textContent = `${label} ${net > 0 ? '+' : net < 0 ? '−' : ''}${Math.abs(net)}`;
+    bubble.style.left = r.left + r.width / 2 + 'px';
+    bubble.style.top = Math.max(24, r.top - 22) + 'px';
+    bubble.classList.add('show');
+    clearTimeout(hideT);
+  };
+  const finish = () => {
+    pill.classList.remove('scrubbing');
+    hideT = setTimeout(() => { bubble.classList.remove('show'); net = 0; }, 700);
+  };
+  const step = (dir) => { net += dir; press(dir > 0 ? upKey : downKey, { scrub: true }); showBubble(); };
+  const stopHold = () => { clearTimeout(holdT); clearInterval(holdI); };
+  const stopFling = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; finish(); } };
+  const moveTex = (dy) => { tex += dy; pill.style.setProperty('--scrub', tex + 'px'); };
+  pill.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || pid !== null) return;
+    e.preventDefault();
+    stopFling(); clearTimeout(hideT);
+    pid = e.pointerId; try { pill.setPointerCapture(pid); } catch {}
+    y0 = yLast = yOf(e); tLast = e.timeStamp; v = 0; acc = 0; moved = false; held = false;
+    btnEl = pill.querySelector(`[data-key="${halfKey(e.clientY)}"]`); btnEl?.classList.add('pressed');
+    holdT = setTimeout(() => {   // press-and-hold = repeat, like before
+      if (moved) return;
+      held = true; press(halfKey(e.clientY));
+      holdI = setInterval(() => press(halfKey(e.clientY), { repeat: true }), 110);
+    }, 380);
+  });
+  pill.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pid) return;
+    const y = yOf(e), dt = Math.max(1, e.timeStamp - tLast);
+    const inst = (yLast - y) / dt;               // px/ms, up = positive
+    v = v * 0.35 + inst * 0.65;
+    if (!moved && Math.abs(y - y0) > 7) {
+      moved = true; stopHold(); btnEl?.classList.remove('pressed');
+      pill.classList.add('scrubbing'); net = 0; acc = 0;
+    }
+    if (moved) {
+      const base = 15 * scale(), speed = Math.abs(v);
+      const stepPx = speed > 1.4 ? base * 0.45 : speed > 0.7 ? base * 0.7 : base;
+      acc += yLast - y; moveTex(y - yLast);
+      while (acc >= stepPx) { acc -= stepPx; step(1); }
+      while (acc <= -stepPx) { acc += stepPx; step(-1); }
+    }
+    yLast = y; tLast = e.timeStamp;
+  });
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null; stopHold(); btnEl?.classList.remove('pressed');
+    if (!moved) { if (!held && e.type === 'pointerup') press(halfKey(e.clientY)); return; }
+    if (e.timeStamp - tLast > 90) v = 0;         // finger stopped before lifting: no flick
+    if (Math.abs(v) < 0.45) { finish(); return; }
+    // Flick: keep stepping with momentum that slows down (max ~30 extra steps)
+    let vel = Math.max(-4, Math.min(4, v)), last = performance.now(), extra = 0;
+    const base = 15 * scale();
+    const tick = (now) => {
+      const dt = Math.min(48, now - last); last = now;
+      acc += vel * dt; moveTex(-vel * dt);
+      while (acc >= base && extra < 30) { acc -= base; step(1); extra++; }
+      while (acc <= -base && extra < 30) { acc += base; step(-1); extra++; }
+      vel *= Math.pow(0.93, dt / 16);
+      if (Math.abs(vel) < 0.12 || extra >= 30) { raf = 0; finish(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  };
+  pill.addEventListener('pointerup', end);
+  pill.addEventListener('pointercancel', end);
+  pill.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 /* Touchpad: swipe → arrows (Roku/Samsung), real pointer for LG */
@@ -1545,6 +2153,15 @@ function bindTouchpad() {
 
 /* Hardware keyboard support (handy on desktop/tablets) */
 document.addEventListener('keydown', (e) => {
+  if (kb.open) {   // typing goes straight to the TV
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { closeKeyboard(); return; }
+    e.preventDefault();
+    if (e.key === 'Backspace') kbKey('bksp');
+    else if (e.key === 'Enter') kbKey('enter');
+    else if (e.key.length === 1) { const sh = kb.shift; kb.shift = 0; kbKey(e.key); kb.shift = sh; }
+    return;
+  }
   if (sheetOpen || modalOpen || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', Escape: 'back', h: 'home', m: 'mute', '+': 'volUp', '=': 'volUp', '-': 'volDown', ' ': 'playPause' };
   if (map[e.key]) { e.preventDefault(); press(map[e.key]); }
@@ -1668,7 +2285,7 @@ function openDevices() {
     ${state.devices.length ? `<p class="mt-4 pb-2 text-center text-[11px] text-muted">${state.devices.length} remote${state.devices.length === 1 ? '' : 's'} · tap one to control it</p>` : '<div class="pb-2"></div>'}
   `, 'devices');
   $('#sheetBody').querySelectorAll('[data-select]').forEach((b) => b.addEventListener('click', () => {
-    state.activeId = b.dataset.select; save(); connectActive(); setMode(state.settings.mode); closeSheet();
+    state.activeId = b.dataset.select; save(); connectActive({ reuse: true }); setMode(state.settings.mode); closeSheet();
   }));
   $('#sheetBody').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
   $('#addDev')?.addEventListener('click', () => openEditor(null));
@@ -1917,7 +2534,7 @@ async function runScan() {
 function appCard(a, i, featured) {
   return `
     <button data-app="${a.key}" class="app-card enter ${featured ? 'featured col-span-2 min-h-[168px]' : 'min-h-[150px]'} flex flex-col justify-between rounded-[28px] p-4"
-      style="--c1:${a.c1};--c2:${a.c2};--glow:${a.glow};animation-delay:${i * 60}ms" aria-label="Open ${esc(a.name)}">
+      style="--c1:${a.c1};--c2:${a.c2};--tint:${a.tint};--glow:${a.glow};animation-delay:${i * 60}ms" aria-label="Open ${esc(a.name)}">
       <span class="watermark">${GLYPHS[a.glyph]}</span>
       <span class="flex w-full items-start justify-between">
         <span class="app-badge relative grid ${featured ? 'h-16 w-16 rounded-[20px]' : 'h-12 w-12 rounded-2xl'} place-items-center">
@@ -2069,11 +2686,40 @@ function openSettings() {
 }
 
 /* =====================================================================
+   Fit the remote to the screen
+   Design size = rows + D-pad slot + rockers + App bar + gaps at --s = 1. We measure the real space
+   (it changes with Safari's toolbars, rotation, split screen, desktop windows) and scale everything.
+   ===================================================================== */
+const DESIGN_W = 390, DESIGN_H = 56 + 56 + 262 + 198 + 66 + 4 * 14;
+function fitRemote() {
+  const app = $('#app'); if (!app) return;
+  const W = app.clientWidth;
+  if (!W) return;
+  const watch = W < 300;
+  document.documentElement.classList.toggle('watch', watch);
+  const cs = getComputedStyle(app);
+  const H = app.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  let s, scroll = false;
+  if (watch) s = Math.max(0.4, Math.min(0.95, W / 305));
+  else {
+    s = Math.min(H / DESIGN_H, Math.min(W, 480) / DESIGN_W, 1.3);
+    if (s < 0.6) { s = 0.6; scroll = true; }
+  }
+  app.classList.toggle('scrolly', scroll);
+  app.style.setProperty('--s', s.toFixed(4));
+}
+fitRemote();
+try { new ResizeObserver(() => fitRemote()).observe($('#app')); } catch {}
+addEventListener('resize', fitRemote);
+addEventListener('orientationchange', () => setTimeout(fitRemote, 250));
+
+/* =====================================================================
    Boot
    ===================================================================== */
 applyTheme(state.theme);
 paintIcons();
 bindKeys();
+document.querySelectorAll('[data-scrub]').forEach(bindScrub);
 bindTouchpad();
 setMode(state.settings.mode);
 $('#modeDpad').addEventListener('click', () => { haptic(); setMode('dpad'); });
@@ -2081,6 +2727,7 @@ $('#modePad').addEventListener('click', () => { haptic(); setMode('pad'); });
 $('#devicePill').addEventListener('click', openDevices);
 $('#settingsBtn').addEventListener('click', openSettings);
 $('#appsBtn').addEventListener('click', () => { feedback('key'); openApps(); });
+$('#kbdBtn').addEventListener('click', () => { feedback('key'); openKeyboard(); });
 
 if (!activeDevice() && state.devices.length) { state.activeId = state.devices[0].id; save(); }
 connectActive();
@@ -2141,13 +2788,13 @@ setTimeout(() => {
   if (wantLanding) showLanding(); else afterStart();
 }, REDUCED ? 300 : 1700);
 
-// Reconnect sockets when returning to the app (iOS suspends them in the background)
+// Back in the app (iOS suspends sockets in the background): verify the link and heal it if needed
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.driver) return;
   // Back from the certificate page: retry straight away so pairing continues without any taps
   if (trust.active && state.driver.status !== 'connecting') { state.driver.connect(); return; }
-  if (state.driver.status !== 'online') connectActive();
-  else if ((activeDevice()?.brand === 'samsung' || activeDevice()?.brand === 'lg') && !state.driver.ws) connectActive();
+  if (['idle', 'needs-approval'].includes(state.driver.status)) { connectActive(); return; }
+  conn.check();
 });
 
 /* ---- Automatic updates ----
@@ -2155,7 +2802,7 @@ document.addEventListener('visibilitychange', () => {
    whenever you come back to the app, and every 15 minutes; if it's newer, it reloads itself.
    The service worker also always asks GitHub for fresh files first and only falls back to the
    saved copy when you're offline. */
-const BUILD = '2026.11.02.1';
+const BUILD = '2026.12.04.1';
 let swReg = null, updating = false;
 async function checkForUpdate() {
   if (updating || !navigator.onLine) return;

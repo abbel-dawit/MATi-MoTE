@@ -6,7 +6,7 @@
  * - VERSION is stamped automatically by build.sh (and must change with each release so old
  *   caches are cleared).
  */
-const VERSION = 'mati-2026.11.02.1';
+const VERSION = 'mati-2026.12.04.1';
 const SHELL = [
   './',
   './index.html',
