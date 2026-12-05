@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="MATi">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
-<link rel="manifest" href="manifest.json?v=2026.12.04.1">
+<link rel="manifest" href="manifest.json?v=2026.12.05.1">
 <script>/* apply the saved theme before first paint so the splash is already in the user's colour */
 try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r = document.documentElement.style; r.setProperty('--accent-rgb', v[0]); r.setProperty('--accent-ink', v[1]); r.setProperty('--ok-ink', v[2]); } } catch (e) {}</script>
 <script>/* Portrait only. Installed Android apps are locked by manifest.json; everywhere else (iPhone,
@@ -28,10 +28,14 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
     return a === null ? null : (((a % 360) + 360) % 360) % 180 === 0;
   }
   function update() {
-    // An on-screen keyboard can make a portrait page look "landscape" on some Android browsers; don't gate then.
-    var f = document.activeElement, typing = f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName);
-    d.classList.toggle('kbd-up', !!(typing && upright() === true));
-    if (upright() === false && typing && f.blur) f.blur(); // sideways: close the keyboard behind the gate
+    // The gate follows how the PHONE is held, not the window shape: a wide window on an upright phone
+    // (Samsung split screen / pop-up view, the on-screen keyboard squashing the page, an installed app
+    // locked to portrait) must never be told to "turn upright".
+    var u = upright(), f = document.activeElement, typing = f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName);
+    d.classList.toggle('upright', u === true);
+    d.classList.toggle('sideways', u === false);
+    d.classList.toggle('kbd-up', !!(typing && u === true));
+    if (u === false && typing && f.blur && !d.classList.contains('kbd-open')) f.blur(); // sideways: close the keyboard behind the gate
   }
   update();
   addEventListener('resize', update);
@@ -43,7 +47,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   window.localOrigin = function (r) { return [r.left, r.top]; };
 })();
 </script>
-<link id="appleIcon" rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026.12.04.1">
+<link id="appleIcon" rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026.12.05.1">
 <!-- Browser-tab favicon (static mint files; swapped to the user's theme color at runtime) -->
 <link id="favSvg" rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link id="favIcon" rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -74,15 +78,19 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
      event only arrives after the rotated page has been drawn, which flashed the remote).
      Phones only: touch screen and a short side under 600px. html.kbd-up = keyboard open in portrait. */
   @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) and (min-width: 400px) {
-    html:not(.kbd-up):not(.kbd-open) #rotateGate { display: grid; }
-    html:not(.kbd-up):not(.kbd-open) body { overflow: hidden; }
-    html:not(.kbd-up):not(.kbd-open) #app, html:not(.kbd-up):not(.kbd-open) #landing, html:not(.kbd-up):not(.kbd-open) .sheet,
-    html:not(.kbd-up):not(.kbd-open) #splash, html:not(.kbd-up):not(.kbd-open) #modal { visibility: hidden; }
+    html:not(.upright):not(.kbd-open) #rotateGate { display: grid; }
+    html:not(.upright):not(.kbd-open) body { overflow: hidden; }
+    html:not(.upright):not(.kbd-open) #app, html:not(.upright):not(.kbd-open) #landing, html:not(.upright):not(.kbd-open) .sheet,
+    html:not(.upright):not(.kbd-open) #splash, html:not(.upright):not(.kbd-open) #modal { visibility: hidden; }
   }
-  /* The on-screen keyboard is the reverse: phones held upright get the same gate asking for landscape. */
+  /* The on-screen keyboard is the reverse: phones held upright get the same gate asking for landscape.
+     html.kbd-portrait: an installed app that couldn't turn itself sideways — type in portrait instead. */
   @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
-    html.kbd-open #rotateGate { display: grid; }
-    html.kbd-open #kbd { visibility: hidden; }
+    html.kbd-open:not(.sideways):not(.kbd-portrait) #rotateGate { display: grid; }
+    html.kbd-open:not(.sideways):not(.kbd-portrait) #kbd { visibility: hidden; }
+    html.kbd-portrait #kbd .kb-keys { gap: 8px; }
+    html.kbd-portrait #kbd .kb-key { font-size: 20px; }
+    html.kbd-portrait #kbd .kb-keys { flex: none; height: min(56vh, 330px); margin-top: auto; }
   }
   #rotateGate .gate-kbd, html.kbd-open #rotateGate .gate-remote { display: none; }
   html.kbd-open #rotateGate .gate-kbd { display: block; }
@@ -385,6 +393,18 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
     #rotateGate .gate-back { margin-top: 10px; height: 38px; }
   }
 
+  /* ===== Install offers (Android browsers) ===== */
+  .landing-install { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 999px;
+    font-size: 13px; font-weight: 500; color: #e8e8ee; background: rgb(255 255 255 / .06); border: 1px solid rgb(255 255 255 / .1); }
+  .landing-install.hidden { display: none; }
+  @media (max-width: 299px) { .landing-install { display: none !important; } }
+  #installBanner { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(max(var(--safe-b), 12px) + 4px); max-width: 456px; margin: 0 auto;
+    display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-radius: 22px; color: #fff;
+    background: rgb(27 28 37 / .97); border: 1px solid rgb(255 255 255 / .1); box-shadow: 0 18px 40px rgb(0 0 0 / .55);
+    transform: translateY(140%); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+  #installBanner.show { transform: none; }
+  html.watch #installBanner, html.kbd-open #installBanner { display: none; }
+
   /* ===== On-screen keyboard (landscape) ===== */
   #kbd { position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column; gap: 6px; background: #0a0b10;
     padding: max(var(--safe-t), 8px) max(env(safe-area-inset-right), 10px) max(var(--safe-b), 8px) max(env(safe-area-inset-left), 10px); }
@@ -402,6 +422,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   #kbd .kb-dev b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #kbd .kb-text { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: left; font-size: 16px; color: #fff; }
   #kbd .kb-text span { direction: ltr; unicode-bidi: plaintext; }
+  #kbd .kb-text:empty { direction: ltr; }
   #kbd .kb-text:empty::before { content: attr(data-ph); color: #5d5f6a; direction: ltr; }
   #kbd .kb-caret { width: 2px; height: 1.2em; background: rgb(var(--accent-rgb)); flex: none; animation: caret 1s steps(1) infinite; margin-left: -7px; }
   @keyframes caret { 50% { opacity: 0; } }
@@ -471,6 +492,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
   <div id="landingInner" class="relative mx-auto flex max-w-[440px] flex-col items-center px-6 text-center" style="padding-top: max(var(--safe-t), 18px); padding-bottom: max(var(--safe-b), 20px);">
     <div class="reveal flex w-full items-center justify-between" style="animation-delay:.05s">
       <span class="flex items-center gap-2 text-[14px] font-semibold tracking-wide"><span class="h-7 w-7" data-logo></span>MATi</span>
+      <button id="landingInstall" class="landing-install hidden" type="button"><span class="h-4 w-4" data-icon="download"></span>Install app</button>
     </div>
     <div class="flex w-full flex-1 flex-col items-center justify-center py-4">
       <div class="reveal relative" style="animation-delay:.15s"><div class="halo"><span class="orbit" style="--a:-40deg"></span><span class="orbit" style="--a:140deg;--s:7px"></span></div><div class="hero-logo" data-logo></div></div>
@@ -595,7 +617,7 @@ try { var v = JSON.parse(localStorage.getItem('mati.themeVars')); if (v) { var r
     <button id="kbClose" class="kb-ic" type="button" aria-label="Close keyboard"><span data-icon="chevDown"></span></button>
     <div class="kb-field">
       <span class="kb-dev"><i id="kbDot"></i><b id="kbDev"></b></span>
-      <span id="kbText" class="kb-text" data-ph="Type here — it appears on your TV" aria-live="polite"></span><span class="kb-caret"></span>
+      <span id="kbText" class="kb-text" data-ph="Type for your TV…" aria-live="polite"></span><span class="kb-caret"></span>
       <button id="kbClear" class="kb-clear" type="button">Clear</button>
     </div>
   </div>
@@ -1959,13 +1981,17 @@ function openKeyboard() {
   Object.assign(kb, { open: true, layer: 'abc', shift: 0, text: state.driver?.imeText || '' });
   document.documentElement.classList.add('kbd-open');
   renderKb(); kbShowText(); renderPill();
-  try { screen.orientation.lock('landscape').catch(() => {}); } catch {}   // installed Android app: turn for the user
+  // Installed Android app (locked to portrait by the manifest): turn sideways for the user. If this
+  // browser won't allow it, the phone can't rotate the app at all — so type in portrait instead.
+  document.documentElement.classList.remove('kbd-portrait');
+  const cantTurn = () => { if (IS_STANDALONE && kb.open) document.documentElement.classList.add('kbd-portrait'); };
+  try { const p = screen.orientation?.lock?.('landscape'); if (p) p.catch(cantTurn); else cantTurn(); } catch { cantTurn(); }
   try { if (!history.state?.kbd) history.pushState({ kbd: 1 }, ''); } catch {}  // Android back button closes it
 }
 function closeKeyboard(fromHistory = false) {
   if (!kb.open) return;
   kb.open = false;
-  document.documentElement.classList.remove('kbd-open');
+  document.documentElement.classList.remove('kbd-open', 'kbd-portrait');
   try { screen.orientation.lock('portrait').catch(() => {}); } catch {}
   if (!fromHistory) { try { if (history.state?.kbd) history.back(); } catch {} }
 }
@@ -2599,9 +2625,69 @@ function openInputs() {
   }));
 }
 
-/* ---- Settings ---- */
+/* ---- Install as an app (Android: Samsung Internet & Chrome build a real app — WebAPK) ----
+   Chrome hands us an install prompt (beforeinstallprompt). Samsung Internet often doesn't, so there we
+   show its own steps: the install (download-arrow) icon in the address bar, or Menu › Add page to. */
+const IS_ANDROID = /Android/i.test(UA);
+const IS_SAMSUNG_BROWSER = /SamsungBrowser/i.test(UA);
 let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; refreshInstallUi(); });
+window.addEventListener('appinstalled', () => {
+  deferredInstall = null; store.set('mati.installed', true); refreshInstallUi();
+  if (modalOpen) closeModal();
+  toast('Installed ✓ Open MATi from your home screen or Apps screen.', 4500);
+});
+const canOfferInstall = () => !IS_STANDALONE && !IS_IOS && (IS_ANDROID || !!deferredInstall);
+function refreshInstallUi() {
+  const show = canOfferInstall();
+  $('#landingInstall')?.classList.toggle('hidden', !show);
+  if (!show) $('#installBanner')?.remove();
+}
+async function installApp() {
+  if (deferredInstall) {
+    const e = deferredInstall; deferredInstall = null;
+    try { e.prompt(); const r = await e.userChoice; if (r?.outcome === 'accepted') return; } catch {}
+  }
+  const step = (n, html) => `<li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent text-[12px] font-semibold text-ink">${n}</span><span class="pt-0.5">${html}</span></li>`;
+  const steps = IS_SAMSUNG_BROWSER ? [
+      step(1, 'Tap the <b>install icon</b> (arrow pointing down) at the right of the address bar.'),
+      step(2, 'No icon? Tap <b>Menu ☰</b> at the bottom › <b>Add page to</b> › <b>Apps screen</b> (or <b>Home screen</b>).'),
+      step(3, 'Tap <b>Install</b> / <b>Add</b>. MATi then opens full screen from its own icon.'),
+    ] : IS_ANDROID ? [
+      step(1, 'Tap <b>⋮</b> (top-right in Chrome).'),
+      step(2, 'Tap <b>Add to Home screen</b> › <b>Install</b> (some versions say <b>Install app</b>).'),
+      step(3, 'Open MATi from its new icon — it runs full screen like a normal app.'),
+    ] : [
+      step(1, 'Click the <b>install icon</b> in the address bar, or the browser menu › <b>Install MATi-MoTE</b>.'),
+    ];
+  openModal(`
+    <div class="mx-auto mb-3 h-16 w-16" data-logo></div>
+    <h2 id="modalTitle" class="text-[18px] font-semibold">Install MATi</h2>
+    <p class="mt-1 text-[13px] leading-5 text-zinc-400">Full screen, its own icon, and it opens instantly — even offline.</p>
+    <ol class="mt-4 space-y-3 text-left text-[13px] leading-5 text-zinc-300">${steps.join('')}</ol>
+    ${IS_SAMSUNG_BROWSER ? '' : IS_ANDROID ? '<p class="mt-3 text-left text-[12px] leading-5 text-muted">Using Samsung Internet? Open this page there and tap the install icon in the address bar.</p>' : ''}
+    <button id="instOk" ${btn('mt-5 w-full bg-accent text-ink')}>Got it</button>`);
+  paintIcons();
+  $('#instOk').addEventListener('click', closeModal);
+}
+/* One gentle offer on the remote for Android browser users (never again once dismissed or installed). */
+function maybeOfferInstall() {
+  if (!canOfferInstall() || store.get('mati.installOffer', 0) >= 2 || store.get('mati.installed', false)) return;
+  setTimeout(() => {
+    if (!canOfferInstall() || sheetOpen || modalOpen || kb.open || $('#installBanner') || !$('#landing').classList.contains('gone')) return;
+    const el = document.createElement('div');
+    el.id = 'installBanner';
+    el.innerHTML = `<span class="h-9 w-9 shrink-0" data-logo></span>
+      <span class="min-w-0 flex-1"><b class="block text-[13px] font-semibold">Install MATi</b><span class="block text-[11.5px] text-muted">Full screen · own icon · opens instantly</span></span>
+      <button id="ibGo" class="rounded-full bg-accent px-4 py-2 text-[13px] font-semibold text-ink">Install</button>
+      <button id="ibX" class="grid h-8 w-8 place-items-center rounded-full text-muted" aria-label="Not now"><span class="h-4 w-4" data-icon="x"></span></button>`;
+    document.body.appendChild(el); paintIcons();
+    const done = (n) => { store.set('mati.installOffer', n); el.classList.remove('show'); setTimeout(() => el.remove(), 300); };
+    $('#ibGo').addEventListener('click', () => { feedback('key'); done(2); installApp(); });
+    $('#ibX').addEventListener('click', () => { feedback('key'); done(store.get('mati.installOffer', 0) + 1); });
+    requestAnimationFrame(() => el.classList.add('show'));
+  }, 25000);
+}
 function openSettings() {
   const swatches = Object.entries(THEMES).map(([k, t]) => `
     <button data-theme="${k}" aria-label="${t.name}" class="flex flex-col items-center gap-1.5">
@@ -2679,10 +2765,7 @@ function openSettings() {
   });
   $('#soundTg').addEventListener('change', (e) => { state.settings.sound = e.target.checked; save(); if (e.target.checked) clickSound('ok'); });
   $('#manageBtn').addEventListener('click', openDevices);
-  $('#installBtn')?.addEventListener('click', async () => {
-    if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; }
-    else toast('Use your browser menu › Install app / Add to Home screen.');
-  });
+  $('#installBtn')?.addEventListener('click', () => { feedback('key'); installApp(); });
 }
 
 /* =====================================================================
@@ -2703,10 +2786,27 @@ function fitRemote() {
   if (watch) s = Math.max(0.4, Math.min(0.95, W / 305));
   else {
     s = Math.min(H / DESIGN_H, Math.min(W, 480) / DESIGN_W, 1.3);
-    if (s < 0.6) { s = 0.6; scroll = true; }
+    if (s < 0.55) { s = 0.55; scroll = true; }   // split screen / pop-up windows still fit down to here
   }
   app.classList.toggle('scrolly', scroll);
   app.style.setProperty('--s', s.toFixed(4));
+  // Tall, narrow screens (most Samsung Galaxy phones are ~20:9, Z Fold cover ~23:9): the width sets the
+  // scale, which leaves spare height. Give it to the D-pad first, then the rockers, then the spacing,
+  // instead of leaving empty bands.
+  ['--dpad', '--pill', '--gap'].forEach((v) => app.style.removeProperty(v));
+  if (!watch && !scroll) {
+    let spare = H - DESIGN_H * s;
+    if (spare > 8) {
+      const cw = Math.min(W, 480);
+      const dpad0 = 250 * s, dpadMax = Math.min(cw * 0.8, dpad0 * 1.3);
+      const g1 = Math.max(0, Math.min(spare / 1.06, dpadMax - dpad0)); spare -= g1 * 1.06;
+      const pill0 = 198 * s, g2 = Math.max(0, Math.min(spare * 0.5, pill0 * 0.2)); spare -= g2;
+      const gap = 14 * s + Math.max(0, Math.min(spare / 5, 18 * s));
+      app.style.setProperty('--dpad', (dpad0 + g1).toFixed(1) + 'px');
+      app.style.setProperty('--pill', (pill0 + g2).toFixed(1) + 'px');
+      app.style.setProperty('--gap', gap.toFixed(1) + 'px');
+    }
+  }
 }
 fitRemote();
 try { new ResizeObserver(() => fitRemote()).observe($('#app')); } catch {}
@@ -2742,6 +2842,7 @@ function renderLandingSwatches() {
     </button>`).join('');
 }
 function afterStart() {
+  maybeOfferInstall();
   if (!state.devices.length) setTimeout(openDevices, 380);
 }
 function showLanding() {
@@ -2759,6 +2860,8 @@ $('#landingSwatches').addEventListener('click', (e) => {
   const b = e.target.closest('[data-lt]'); if (!b) return;
   state.theme = b.dataset.lt; save(); applyTheme(state.theme); haptic();
 });
+$('#landingInstall').addEventListener('click', (e) => { e.stopPropagation(); feedback('key'); installApp(); });
+refreshInstallUi();
 $('#startBtn').addEventListener('click', () => {
   haptic();
   store.set('mati.started', true);
@@ -2802,7 +2905,7 @@ document.addEventListener('visibilitychange', () => {
    whenever you come back to the app, and every 15 minutes; if it's newer, it reloads itself.
    The service worker also always asks GitHub for fresh files first and only falls back to the
    saved copy when you're offline. */
-const BUILD = '2026.12.04.1';
+const BUILD = '2026.12.05.1';
 let swReg = null, updating = false;
 async function checkForUpdate() {
   if (updating || !navigator.onLine) return;

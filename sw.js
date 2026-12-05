@@ -6,7 +6,7 @@
  * - VERSION is stamped automatically by build.sh (and must change with each release so old
  *   caches are cleared).
  */
-const VERSION = 'mati-2026.12.04.1';
+const VERSION = 'mati-2026.12.05.1';
 const SHELL = [
   './',
   './index.html',
@@ -18,14 +18,20 @@ const SHELL = [
   './icons/favicon-32.png',
   './icons/favicon-16.png',
   './icons/favicon.svg',
-  './favicon.ico'
+  './favicon.ico',
+  './icons/screenshot-remote.png',
+  './icons/screenshot-apps.png'
 ];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
+    // Each file is cached on its own: one file failing to download must never stop the service
+    // worker from installing (no service worker = Android won't offer "Install app"). Only the page
+    // itself is required.
     caches.open(VERSION)
-      .then((cache) => cache.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then((cache) => Promise.allSettled(SHELL.map((u) => cache.add(new Request(u, { cache: 'reload' }))))
+        .then((r) => { if (r[1].status === 'rejected' && r[0].status === 'rejected') throw new Error('offline'); }))
       .then(() => self.skipWaiting())
   );
 });
